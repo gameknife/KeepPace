@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v0.1.0). Leave empty to upload artifact only.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build Windows Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Run Node unit tests
+        run: npm test
+
+      - name: Run Rust tests
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Build PersonalHealth.exe
+        shell: pwsh
+        run: .\scripts\build-app.ps1
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath PersonalHealth.exe).Hash.ToLowerInvariant()
+          "$hash  PersonalHealth.exe" | Set-Content -Encoding ascii PersonalHealth.exe.sha256
+          Get-Content PersonalHealth.exe.sha256
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersonalHealth-windows-x64
+          path: |
+            PersonalHealth.exe
+            PersonalHealth.exe.sha256
+          if-no-files-found: error
+
+      - name: Resolve release tag
+        id: tag
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $releaseTag = "${{ github.ref_name }}"
+          } else {
+            $releaseTag = "${{ inputs.tag }}".Trim()
+          }
+          "name=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish GitHub Release
+        if: steps.tag.outputs.name != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: PersonalHealth ${{ steps.tag.outputs.name }}
+          generate_release_notes: true
+          files: |
+            PersonalHealth.exe
+            PersonalHealth.exe.sha256

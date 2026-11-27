@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PersonalHealth",
+  "version": "0.1.0",
+  "identifier": "app.personalhealth.local",
+  "build": { "frontendDist": "../public" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "create": false, "title": "PersonalHealth · 个人健康空间", "width": 1240, "height": 820 }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}
+

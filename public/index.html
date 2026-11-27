@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f5f6f2">
+  <meta name="description" content="PersonalHealth · 贴近日常的本机健康助手，连接 Fitbit 活动、路线、睡眠与长期变化。">
+  <title>PersonalHealth</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="sr-filters" aria-hidden="true" focusable="false">
+    <defs>
+      <filter id="map-tone-sage" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0.34 0.44 0.10 0 0.10  0.18 0.62 0.10 0 0.09  0.12 0.24 0.54 0 0.06  0 0 0 1 0"/>
+      </filter>
+      <filter id="map-tone-minimal" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0.30 0.50 0.12 0 0.07  0.28 0.52 0.12 0 0.07  0.26 0.48 0.16 0 0.06  0 0 0 1 0"/>
+      </filter>
+    </defs>
+  </svg>
+  <div id="app"><div class="initial-loading"><span class="loading-mark"></span><p>正在打开 PersonalHealth…</p></div></div>
+  <dialog id="settings-dialog" aria-labelledby="settings-title"></dialog>
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <form>
+      <div class="dialog-heading"><h2 id="share-title">分享阶段手记</h2><button type="button" class="icon-button" data-close aria-label="关闭分享">×</button></div>
+      <div class="share-fields">
+        <label>指标<select name="metric"></select></label>
+        <label>开始日期<input type="date" name="from" required></label>
+        <label>结束日期<input type="date" name="to" required></label>
+        <label class="share-caption">写一句感想（选填）<input name="caption" maxlength="32" placeholder="比如：把午休留给散步"></label>
+      </div>
+      <canvas width="1080" height="1350" role="img" aria-label="手记海报预览"></canvas>
+      <p class="share-empty" role="status" hidden></p>
+      <p class="share-location" aria-live="polite" data-location></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-folder hidden>打开所在文件夹</button><button class="button primary" type="submit" data-save>保存 PNG 图片</button></div>
+    </form>
+  </dialog>
+  <dialog id="route-share-dialog" aria-labelledby="route-share-title">
+    <form>
+      <div class="dialog-heading"><h2 id="route-share-title">分享路线手记</h2><button type="button" class="icon-button" data-close aria-label="关闭路线分享">×</button></div>
+      <div class="share-fields route-share-fields">
+        <label class="share-caption">写一句感想（选填）<input name="caption" maxlength="32" placeholder="比如：傍晚的微风刚刚好"></label>
+      </div>
+      <canvas width="1080" height="1350" role="img" aria-label="路线手记预览"></canvas>
+      <p class="share-location" aria-live="polite" data-location></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-folder hidden>打开所在文件夹</button><button class="button primary" type="submit" data-save>保存 PNG 图片</button></div>
+    </form>
+  </dialog>
+  <dialog id="range-dialog" aria-labelledby="range-title"></dialog>
+  <dialog id="note-dialog" aria-labelledby="note-title"></dialog>
+  <dialog id="journal-dialog" aria-labelledby="journal-title"></dialog>
+  <dialog id="workout-dialog" aria-labelledby="workout-title"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

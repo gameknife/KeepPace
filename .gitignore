@@ -1,0 +1,21 @@
+# Local tools, OAuth credentials, and personal health exports.
+/.tools/
+/.private/
+/data/
+/分享图片/
+client_secret*.json
+credentials.json
+.env
+.env.*
+!.env.example
+/node_modules/
+/test-results/
+/playwright-report/
+
+# Native build output and Tauri-generated schemas.
+/PersonalHealth.exe
+/src-tauri/target/
+/src-tauri/gen/schemas/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
