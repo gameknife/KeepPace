@@ -6,12 +6,13 @@ use serde_json::{json, Value};
 use std::{
     fs::{self, File},
     io::Read,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
 const RECONNECT: &str = "Google 授权已失效，请重新连接。";
 const PREFIX: &str = "https://www.googleapis.com/auth/googlehealth.";
+const BUNDLED_CLIENT: Option<&str> = option_env!("PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON");
 pub struct Google {
     dir: PathBuf,
     http: Client,
@@ -36,11 +37,6 @@ impl Google {
             .create(true)
             .truncate(false)
             .open(self.dir.join("auth.lock"))?)
-    }
-    fn client_config(&self) -> Result<Value> {
-        let config = read_json(&self.dir.join("client_secret.json"))?;
-        validate_client(&config)?;
-        Ok(config)
     }
     fn exchange(&self, config: &Value, grant: &[(&str, &str)], previous: &Value) -> Result<Value> {
         let client = &config["installed"];
@@ -93,7 +89,7 @@ impl Google {
         {
             let refresh = stored["refresh_token"].as_str().context(RECONNECT)?;
             stored = self.exchange(
-                &self.client_config().context(RECONNECT)?,
+                &client_config(&self.dir, BUNDLED_CLIENT).context(RECONNECT)?,
                 &[("grant_type", "refresh_token"), ("refresh_token", refresh)],
                 &stored,
             )?;
@@ -180,19 +176,7 @@ impl Google {
         let lock = self.token_lock()?;
         lock.try_lock()
             .map_err(|_| anyhow!("已有连接正在进行，请稍后重试。"))?;
-        let (config, imported) = match self.client_config() {
-            Ok(v) => (v, false),
-            Err(_) => {
-                let path = rfd::FileDialog::new()
-                    .set_title("选择 Google Desktop app 客户端 JSON")
-                    .add_filter("Google OAuth JSON", &["json"])
-                    .pick_file()
-                    .context("已取消选择 Google 客户端。")?;
-                let v = read_json(&path).context("无法读取客户端 JSON。")?;
-                validate_client(&v)?;
-                (v, true)
-            }
-        };
+        let config = client_config(&self.dir, BUNDLED_CLIENT)?;
         let stored = read_json(&self.dir.join("credentials.json")).unwrap_or_default();
         let mut scopes: Vec<_> = [
             "activity_and_fitness.readonly",
@@ -257,22 +241,28 @@ impl Google {
                 .is_some_and(|a| a.contains(&json!(s)))),
             "未授予所需的只读权限，请重新连接。"
         );
-        if imported {
-            write_json(&self.dir.join("client_secret.json"), &config)?;
-        }
         write_json(&self.dir.join("credentials.json"), &result)
     }
 }
-fn validate_client(v: &Value) -> Result<()> {
-    ensure!(
-        ["client_id", "client_secret"]
-            .iter()
-            .all(|k| v["installed"][k]
+
+fn client_config(dir: &Path, bundled: Option<&str>) -> Result<Value> {
+    let valid = |config: &Value| {
+        ["client_id", "client_secret"].iter().all(|key| {
+            config["installed"][key]
                 .as_str()
-                .is_some_and(|s| !s.trim().is_empty())),
-        "请选择 Google Cloud 下载的 Desktop app 客户端 JSON。"
-    );
-    Ok(())
+                .is_some_and(|value| !value.trim().is_empty())
+        })
+    };
+    if let Some(local) = read_json(&dir.join("client_secret.json"))
+        .ok()
+        .filter(valid)
+    {
+        return Ok(local);
+    }
+    bundled
+        .and_then(|value| serde_json::from_str(value).ok())
+        .filter(valid)
+        .context("请将 Google Desktop app 客户端配置保存到 EXE 同目录的 .private/ghealth/client_secret.json，再点击「重新连接」。")
 }
 
 #[cfg(desktop)]
@@ -330,6 +320,35 @@ fn wait_for_code(server: tiny_http::Server, state: &str) -> Result<String> {
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefers_existing_client_and_uses_bundled_client_if_local_config_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundled = json!({"installed": {"client_id": "bundled", "client_secret": "sample"}});
+        let local = json!({"installed": {"client_id": "local", "client_secret": "sample"}});
+        let bundled_json = bundled.to_string();
+        let file = dir.path().join("client_secret.json");
+
+        assert!(client_config(dir.path(), None).is_err());
+        assert_eq!(
+            client_config(dir.path(), Some(&bundled_json)).unwrap(),
+            bundled
+        );
+        assert!(!file.exists());
+
+        fs::write(&file, "invalid JSON").unwrap();
+        assert_eq!(
+            client_config(dir.path(), Some(&bundled_json)).unwrap(),
+            bundled
+        );
+
+        write_json(&file, &local).unwrap();
+        assert_eq!(
+            client_config(dir.path(), Some(&bundled_json)).unwrap(),
+            local
+        );
+        assert_eq!(client_config(dir.path(), None).unwrap(), local);
+    }
 
     #[test]
     fn callback_ignores_unrelated_requests_and_handles_consent_or_denial() {

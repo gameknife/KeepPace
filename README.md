@@ -8,7 +8,7 @@
 Windows 10/11 x64 可双击根目录的 **PersonalHealth.exe**。应用使用系统的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。请把 EXE 放在当前用户可写的文件夹中。
 
 - 在本项目目录启动时，应用直接沿用已有的数据库、Google 配置和历史快照。
-- 把单个 EXE 复制到空目录，即可得到全新应用。首次点击「连接 Google Health」会提示选择桌面客户端 JSON，随后由系统浏览器打开 Google 授权页。确认后应用窗口会回到前台并自动同步。
+- 把单个 EXE 复制到空目录，即可得到全新应用。如果 EXE 没有内置 OAuth 客户端，首次使用时请按下文配置一次。配置后，点击「连接 Google Health」或「重新连接」会直接打开系统浏览器中的 Google 授权页。确认后应用会自动同步。
 - 需要搬走自己的记录时，先关闭应用，再把 EXE、`.private/` 和 `data/` 一起复制到新目录。`.private/` 中包含个人凭据。分发给他人只需 EXE。
 
 ## 构建 Windows 绿色版
@@ -16,10 +16,14 @@ Windows 10/11 x64 可双击根目录的 **PersonalHealth.exe**。应用使用系
 构建机需安装 Rust stable（MSVC x64）、Visual Studio C++ 构建工具和 Windows SDK。在项目根目录执行：
 
 ```powershell
-.\scripts\build-app.ps1
+.\scripts\build-app.ps1 -GoogleOAuthClientPath '.private\ghealth\client_secret.json'
 ```
 
 产物是根目录的 `PersonalHealth.exe`。程序内嵌网页和 SQLite，直接访问 Google Health API。正常运行无需 Node、PowerShell、Chrome 或 ghealth。
+
+构建时指定的 Desktop app 客户端配置会随 EXE 分发。桌面版优先使用 EXE 同目录下 `.private/ghealth/client_secret.json` 中已有的客户端配置，其次使用内置配置。只在本机已有配置的目录中运行时，可以省略构建参数。
+
+GitHub Actions 可通过仓库的 `PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON` secret 内置发布用的 Desktop app 客户端配置。未配置这个 secret 时，发布包使用用户本机的 OAuth 客户端配置。用户访问令牌和刷新令牌会在用户授权后保存在本机。
 
 应用使用 Tauri 2 的移动端入口。界面、健康记录解析、快照导入、SQLite 和只读 API 请求可在 Android / iOS 路径复用，移动端数据使用应用私有目录。本次交付 Windows；发布手机端时仍需注册各平台 OAuth 客户端、接入系统授权回调、生成原生工程并签名。桌面端的临时回环回调仅用于桌面授权。参见 [Google 原生应用 OAuth 指南](https://developers.google.com/identity/protocols/oauth2/native-app) 和 [Tauri 移动开发环境](https://v2.tauri.app/start/prerequisites/)。
 
@@ -85,7 +89,9 @@ Google Cloud 项目启用 Google Health API 后，配置 External / Testing 的 
 - `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly`
 - `https://www.googleapis.com/auth/googlehealth.sleep.readonly`
 
-创建 **Desktop app** 类型的 OAuth 客户端，下载客户端 JSON 到本机。不要将 JSON 或令牌粘贴到聊天。
+创建 **Desktop app** 类型的 OAuth 客户端，下载客户端 JSON 供构建时使用。使用已配置的桌面版时，用户只需在系统浏览器中完成 Google 授权。
+
+如果下载的 EXE 没有内置客户端，请在 EXE 所在目录下创建 `.private/ghealth/`，将下载的 Desktop app 客户端 JSON 保存为其中的 `client_secret.json`，然后点击「连接 Google Health」或「重新连接」。这是一次性配置，令牌过期后可以直接重新授权。
 
 GPS 为额外的只读能力：需要在 Google Cloud 的 Data Access 中添加
 `https://www.googleapis.com/auth/googlehealth.location.readonly`，再由用户在 Google 授权页确认。

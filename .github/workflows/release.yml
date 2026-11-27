@@ -44,6 +44,8 @@ jobs:
 
       - name: Build PersonalHealth.exe
         shell: pwsh
+        env:
+          PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON: ${{ secrets.PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON }}
         run: .\scripts\build-app.ps1
 
       - name: Generate SHA-256 checksum

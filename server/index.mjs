@@ -132,7 +132,7 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname.startsWith('/api/')) {
       if (request.headers['sec-fetch-site'] === 'cross-site' || request.headers.origin && request.headers.origin !== `http://${host}`) return json(response, { error: '不允许跨站请求。' }, 403);
       if (request.method !== 'GET' && request.headers['x-local-request'] !== '1') return json(response, { error: '请求来源无效。' }, 403);
-      if (request.method === 'GET' && url.pathname === '/api/health') return json(response, { app: 'PersonalHealth', version: '0.1.0' });
+      if (request.method === 'GET' && url.pathname === '/api/health') return json(response, { app: 'PersonalHealth', version: '0.1.1' });
       if (request.method === 'GET' && url.pathname === '/api/dashboard') {
         const autoSyncEligible = dataRoot === root && existsSync(path.join(root, '.tools', 'ghealth.exe')) && existsSync(path.join(root, '.private', 'ghealth', 'credentials.json'));
         return json(response, { ...store.dashboard(), autoSyncEligible, sync });

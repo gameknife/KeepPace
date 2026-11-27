@@ -276,7 +276,7 @@ function toolbarSection(isPastDay) {
 
 function syncMessage() {
   const sync = state.data.sync;
-  if (!sync.running && !sync.error && state.data.connected === false) return '<div class="notice"><span>首次连接时，选择 Google 客户端 JSON 并在浏览器中确认授权即可开始同步。</span></div>';
+  if (!sync.running && !sync.error && state.data.connected === false) return '<div class="notice"><span>点击「连接 Google Health」，在系统浏览器中确认授权后，应用会自动同步。</span></div>';
   if (sync.error && (!state.silentSync || /授权已失效|重新连接/.test(sync.error))) return `<div class="notice error">${icon('info')}<span>${escape(sync.error)}</span><button class="text-button" id="reconnect">重新连接</button></div>`;
   if (sync.running && (sync.kind === 'login' || sync.kind === 'gps-login')) return `<div class="notice">${icon('info')}<span>请在浏览器中完成${sync.kind === 'gps-login' ? '位置只读' : ''}授权，完成后会自动同步。</span></div>`;
   if (sync.running && !state.silentSync) return `<div class="notice">${icon('refresh')}<span>正在更新最近 ${sync.days ?? 90} 天的健康记录…</span></div>`;
