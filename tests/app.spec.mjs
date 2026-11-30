@@ -291,3 +291,106 @@ test('browser save picker confirms only a completed write and handles cancellati
   await expect(dialog.locator('[data-location]')).toContainText('已保存到刚选择的文件夹，文件名为 我的散步记录.png');
   expect(await page.evaluate(() => [window.pngBytes, window.pngClosed])).toEqual([[137, 80, 78, 71, 13, 10, 26, 10], true]);
 });
+
+test('annual heatmap lives at top of Today tab, drives date selection, stays absent on other tabs, and exports a 1600x1000 PNG poster', async ({ page }) => {
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+
+  const panel = page.locator('.heatmap-panel');
+  await expect(panel).toBeVisible();
+  await expect(page.locator('main > section').first()).toHaveClass(/heatmap-panel/);
+  await expect(panel.locator('[data-heatmap-date]')).toHaveCount(365);
+
+  const cell = panel.locator('[data-heatmap-date="2026-10-29"]');
+  await cell.hover();
+  await expect(panel.locator('.heatmap-reading')).toContainText('2026-10-29');
+  await expect(panel.locator('.heatmap-reading')).toContainText('7,000 步');
+  await cell.click();
+  await expect(page.getByRole('button', { name: '查看步数趋势' })).toContainText('7,000');
+  await expect(panel.locator('#latest-day')).toBeVisible();
+  await panel.locator('#latest-day').click();
+  await expect(page.getByRole('button', { name: '查看步数趋势' })).toContainText('10,000');
+
+  await panel.locator('[data-heatmap-metric="distance"]').click();
+  await expect(panel.locator('.heatmap-reading')).toContainText('2.5 km');
+  await panel.locator('[data-heatmap-metric="calories"]').click();
+  await expect(panel.locator('.heatmap-reading')).toContainText('199 kcal');
+  await panel.locator('[data-heatmap-metric="sleep"]').click();
+  await expect(panel.locator('.heatmap-reading')).toContainText('6小时30分');
+
+  await panel.locator('[data-heatmap-scope]').selectOption('2026');
+  await expect(panel.locator('[data-heatmap-date="2026-01-01"]')).toHaveCount(1);
+  await expect(panel.locator('[data-heatmap-date="2026-12-31"]')).toHaveCount(1);
+
+  await panel.locator('[data-share-heatmap]').click();
+  const dialog = page.getByRole('dialog', { name: '分享年度热力图' });
+  await expect(dialog).toBeVisible();
+  const image = dialog.getByRole('img');
+  await expect(image).toHaveAccessibleName(/2026 年睡眠时长年度热力图.*共 7 天记录/);
+
+  await dialog.getByLabel('指标').selectOption('steps');
+  await expect(image).toHaveAccessibleName(/2026 年步数年度热力图.*59,500 步/);
+  const beforeCaption = await image.evaluate(canvas => canvas.toDataURL());
+  await dialog.getByLabel('写一句感想').fill('把坚持写进每一天');
+  expect(await image.evaluate(canvas => canvas.toDataURL())).not.toBe(beforeCaption);
+
+  const downloadReady = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: '保存 PNG 图片' }).click();
+  const download = await downloadReady;
+  expect(download.suggestedFilename()).toBe('PersonalHealth-年度热力图-步数-2026.png');
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  const png = Buffer.concat(chunks);
+  expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1600, 1000]);
+
+  await dialog.locator('[data-close]').click();
+
+  for (const view of ['activity', 'sleep', 'body']) {
+    await page.locator(`[data-view="${view}"]`).click();
+    await expect(page.locator('.heatmap-panel')).toHaveCount(0);
+  }
+  await page.locator('[data-view="overview"]').click();
+  await expect(page.locator('.heatmap-panel')).toHaveCount(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('transparent desktop titlebar adapts to Windows, macOS, and stays hidden in browser', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#titlebar')).toBeHidden();
+
+  await page.addInitScript(() => { window.__PH_PLATFORM__ = 'windows'; });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-desktop-os', 'windows');
+  await expect(page.locator('#titlebar')).toBeVisible();
+  await expect(page.locator('#titlebar [data-tauri-drag-region]')).toBeVisible();
+  await expect(page.locator('#titlebar .titlebar-btn')).toHaveCount(3);
+  const winClearance = await page.evaluate(() => {
+    const bar = document.querySelector('#titlebar').getBoundingClientRect();
+    const actions = document.querySelector('.heading-actions').getBoundingClientRect();
+    const brand = document.querySelector('.brand').getBoundingClientRect();
+    return { barBottom: bar.bottom, actionsTop: actions.top, brandTop: brand.top };
+  });
+  expect(winClearance.actionsTop).toBeGreaterThanOrEqual(winClearance.barBottom);
+  expect(winClearance.brandTop).toBeGreaterThanOrEqual(winClearance.barBottom);
+
+  const macPage = await page.context().newPage();
+  await macPage.route('https://tile.openstreetmap.org/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: emptyTile }));
+  await macPage.addInitScript(() => { window.__PH_PLATFORM__ = 'macos'; });
+  await macPage.goto('/');
+  await expect(macPage.locator('html')).toHaveAttribute('data-desktop-os', 'macos');
+  await expect(macPage.locator('#titlebar')).toBeVisible();
+  await expect(macPage.locator('#titlebar [data-tauri-drag-region]')).toBeVisible();
+  await expect(macPage.locator('#titlebar .titlebar-btn')).toHaveCount(0);
+  const macClearance = await macPage.evaluate(() => {
+    const bar = document.querySelector('#titlebar').getBoundingClientRect();
+    const brand = document.querySelector('.brand').getBoundingClientRect();
+    return { barBottom: bar.bottom, brandTop: brand.top };
+  });
+  expect(macClearance.brandTop).toBeGreaterThanOrEqual(macClearance.barBottom + 10);
+  await macPage.close();
+});

@@ -24,7 +24,7 @@ async function fixture(t) {
 const readJSON = async file => JSON.parse(await readFile(file, 'utf8'));
 async function noData(args) {
   if (!args.includes('--output')) return;
-  const data = args[0] === 'data' ? { [args[2] === 'list' ? 'dataPoints' : 'rollupDataPoints']: [] } : {};
+  const data = args[0] === 'data' ? { [args[2] === 'daily-rollup' ? 'rollupDataPoints' : 'dataPoints']: [] } : {};
   await writeFile(argument(args, '--output'), JSON.stringify(data));
 }
 
@@ -53,7 +53,7 @@ test('all date windows and list continuation batches merge without losing origin
   const runCli = async args => {
     calls.push(args);
     if (args[0] !== 'data') return noData(args);
-    const type = args[1], field = args[2] === 'list' ? 'dataPoints' : 'rollupDataPoints';
+    const type = args[1], field = args[2] === 'daily-rollup' ? 'rollupDataPoints' : 'dataPoints';
     let response = { [field]: [] };
     if (type === 'steps' || type === 'heart-rate') response[field] = dates(argument(args, '--from'), argument(args, '--to')).map(date => ({ civilStartTime: { date: dateParts(date) }, ...(type === 'steps' ? { steps: { countSum: '1000' } } : { heartRate: { beatsPerMinuteAvg: 80 } }) }));
     if (type === 'sleep') {
@@ -66,7 +66,7 @@ test('all date windows and list continuation batches merge without losing origin
     await writeFile(argument(args, '--output'), JSON.stringify(response));
   };
   const { directory, manifest } = await fetchHistory(root, { ...range, runCli });
-  assert.equal(manifest.results.length, 7);
+  assert.equal(manifest.results.length, 18);
   assert.ok(manifest.results.every(result => !result.has_more && result.from === range.from && result.to_inclusive === range.to));
   assert.equal(manifest.results.find(result => result.type === 'heart-rate').rows, 90);
   assert.equal(manifest.results.find(result => result.type === 'sleep').requests[0].batches, 2);
@@ -171,10 +171,10 @@ test('a second sync requests only today, backfills an expanded window and keeps 
   const first = planHistory({ to, lookback: 90 });
   const sync = (from, end = to) => fetchHistory(root, { from, to: end, runCli });
   await sync(first.from);
-  assert.equal(calls.length, 25);
+  assert.equal(calls.length, 48);
   calls.length = 0;
   const second = await sync(first.from);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 18);
   assert.ok(calls.every(([, start, end]) => start === to && end === to));
   assert.ok(second.manifest.results.every(result => result.requests.length === 1 && result.from === to));
   calls.length = 0;
@@ -191,7 +191,7 @@ test('a second sync requests only today, backfills an expanded window and keeps 
   assert.deepEqual(await readdir(path.join(root, 'data')), before);
   account = 'another-fixture-account';
   await sync(first.from, first.from);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 18);
 });
 
 test('legacy snapshots seed coverage on upgrade and a failed backfill remains eligible for retry', async t => {

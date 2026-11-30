@@ -3,7 +3,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { HealthStore } from './store.mjs';
+import { HealthStore, localDate } from './store.mjs';
+import { normalizeIntraday, normalizeSwimLengths } from '../public/health-model.js';
 import { parseTrackCsv } from './routes.mjs';
 import { isProcessLaunchError, runPowerShell } from './runtime.mjs';
 import { DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS, planHistory } from './history-sync.mjs';
@@ -16,12 +17,7 @@ store.importExports();
 let sync = { running: false, kind: null, error: null, finishedAt: null };
 const env = { ...process.env, GHEALTH_CONFIG_DIR: path.join(root, '.private', 'ghealth'), GHEALTH_PROFILE: 'default', PERSONAL_HEALTH_NODE: process.execPath };
 for (const key of ['GHEALTH_ACCESS_TOKEN', 'GHEALTH_CREDENTIALS_FILE', 'GHEALTH_BASE_URL', 'GHEALTH_FORMAT']) delete env[key];
-const baseScopes = ['activity_and_fitness.readonly', 'health_metrics_and_measurements.readonly', 'sleep.readonly'];
-function readScopes(location = false) {
-  let existing = [];
-  try { existing = JSON.parse(readFileSync(path.join(root, '.private', 'ghealth', 'credentials.json'), 'utf8').replace(/^\uFEFF/, '')).scopes ?? []; } catch {}
-  return [...baseScopes, ...(location || existing.some(scope => scope.endsWith('location.readonly')) ? ['location.readonly'] : [])].join(',');
-}
+const loginScopes = ['activity_and_fitness.readonly', 'health_metrics_and_measurements.readonly', 'sleep.readonly', 'location.readonly'].join(',');
 
 function captureTrack(googleId) {
   return new Promise((resolve, reject) => {
@@ -39,6 +35,78 @@ function captureTrack(googleId) {
     });
   });
 }
+function captureJson(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(path.join(root, '.tools', 'ghealth.exe'), args, { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '', errorOutput = '', timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 60000);
+    child.stdout.on('data', chunk => { output += chunk.toString(); });
+    child.stderr.on('data', chunk => { errorOutput = (errorOutput + chunk.toString()).slice(-12000); });
+    child.on('error', () => { clearTimeout(timer); reject(Object.assign(new Error('暂时无法运行本地数据读取工具。'), { status: 503 })); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (code === 0) {
+        try { return resolve(JSON.parse(output)); }
+        catch { return reject(Object.assign(new Error('Google Health 返回格式无效。'), { status: 502 })); }
+      }
+      const auth = /401|invalid_grant|invalid_token|not authenticated/i.test(errorOutput);
+      reject(Object.assign(new Error(timedOut ? '读取超时，请稍后重试。' : auth ? 'Google 授权已失效，请重新连接。' : 'Google Health 请求暂时不可用，请稍后重试。'), { status: auth ? 401 : 502 }));
+    });
+  });
+}
+
+async function capturePaged(type, operation, from, to, extra = []) {
+  const field = operation === 'rollup' ? 'rollupDataPoints' : 'dataPoints';
+  const points = [];
+  let token = '';
+  for (let i = 0; i < 20; i++) {
+    const args = ['data', type, operation, '--from', from, '--to', to, '--raw', '--format', 'json', ...extra];
+    if (operation === 'list') args.push('--limit', '500');
+    if (token) args.push('--page-token', token);
+    const doc = await captureJson(args);
+    points.push(...(doc[field] ?? []));
+    token = doc.nextPageToken ?? '';
+    if (!token) break;
+  }
+  return { [field]: points };
+}
+
+const intradayJobs = new Map();
+async function loadIntraday(date, refresh = false) {
+  const cached = store.intraday(date);
+  if (!refresh && cached && date < localDate()) return { ...cached, cached: true };
+  if (intradayJobs.has(date)) return intradayJobs.get(date);
+  const promise = (async () => {
+    const [stepsDoc, hrDoc, sedentaryDoc] = await Promise.all([
+      capturePaged('steps', 'rollup', date, date, ['--window-size', '3600s']),
+      capturePaged('heart-rate', 'rollup', date, date, ['--window-size', '3600s']),
+      capturePaged('sedentary-period', 'list', date, date),
+    ]);
+    const payload = normalizeIntraday(date, stepsDoc, hrDoc, sedentaryDoc);
+    store.saveIntraday(date, payload);
+    return { ...payload, cached: false };
+  })();
+  intradayJobs.set(date, promise);
+  try { return await promise; } finally { intradayJobs.delete(date); }
+}
+
+const swimJobs = new Map();
+async function loadSwim(id, refresh = false) {
+  const workout = store.workout(id);
+  if (!workout) throw Object.assign(new Error('没有找到这条锻炼。'), { status: 404 });
+  const cached = store.swim(id);
+  if (!refresh && cached && cached.workoutUpdatedAt === workout.updatedAt) return { ...cached, cached: true };
+  if (swimJobs.has(id)) return swimJobs.get(id);
+  const promise = (async () => {
+    const swimDoc = await capturePaged('swim-lengths-data', 'list', workout.date, localDate(workout.end));
+    const payload = normalizeSwimLengths(workout, swimDoc);
+    store.saveSwim(id, payload);
+    return { ...payload, cached: false };
+  })();
+  swimJobs.set(id, promise);
+  try { return await promise; } finally { swimJobs.delete(id); }
+}
+
 const routeJobs = new Map();
 async function loadRoute(id, refresh = false) {
   const workout = store.workout(id);
@@ -83,7 +151,7 @@ async function beginSync(kind, days) {
   sync = { running: true, kind, days, error: null, finishedAt: null };
   try {
     if (kind === 'login' || kind === 'gps-login') {
-      await run(path.join(root, '.tools', 'ghealth.exe'), ['auth', 'login', '--scopes', readScopes(kind === 'gps-login')], 300000);
+      await run(path.join(root, '.tools', 'ghealth.exe'), ['auth', 'login', '--scopes', loginScopes], 300000);
     }
     const { from, to } = planHistory({ lookback: days });
     await runPowerShell((command, args) => run(command, args, 900000), ['-NoProfile', '-File', path.join(root, 'scripts', 'health.ps1'), '-Action', 'Fetch', '-From', from, '-To', to]);
@@ -96,6 +164,7 @@ const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/assistant.js': ['assistant.js', 'text/javascript; charset=utf-8'],
+  '/heatmap.js': ['heatmap.js', 'text/javascript; charset=utf-8'],
   '/trend-image.js': ['trend-image.js', 'text/javascript; charset=utf-8'],
   '/share-landscape.webp': ['share-landscape.webp', 'image/webp'],
   '/pace.js': ['pace.js', 'text/javascript; charset=utf-8'],
@@ -146,6 +215,16 @@ const server = http.createServer(async (request, response) => {
         if (!existsSync(path.join(root, '.tools', 'ghealth.exe'))) return json(response, { error: '没有找到本地同步工具。' }, 503);
         void beginSync(url.pathname === '/api/connect-gps' ? 'gps-login' : url.pathname === '/api/connect' ? 'login' : 'fetch', days);
         return json(response, sync, 202);
+      }
+      const intradayMatch = /^\/api\/intraday\/(\d{4}-\d{2}-\d{2})$/.exec(url.pathname);
+      if (request.method === 'POST' && intradayMatch) {
+        const options = await body(request, {});
+        return json(response, await loadIntraday(intradayMatch[1], options.refresh === true));
+      }
+      const swimMatch = /^\/api\/workouts\/([a-f0-9]{24})\/swim$/.exec(url.pathname);
+      if (request.method === 'POST' && swimMatch) {
+        const options = await body(request, {});
+        return json(response, await loadSwim(swimMatch[1], options.refresh === true));
       }
       const routeMatch = /^\/api\/workouts\/([a-f0-9]{24})\/route$/.exec(url.pathname);
       if (request.method === 'POST' && routeMatch) {

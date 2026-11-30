@@ -1,6 +1,7 @@
 import { routeGeometry } from './route-geometry.js';
 import { formatPace } from './pace.js';
 import { isWalkingType, workoutDisplay } from './assistant.js';
+import { availableHeatmapYears, buildHeatmapGrid, HEATMAP_METRICS } from './heatmap.js';
 
 const dayMs = 86400000;
 const number = (value, digits = 2) => value.toLocaleString('zh-CN', { maximumFractionDigits: digits });
@@ -63,7 +64,7 @@ export function posterStory(readings, metric, info, goal) {
   const average = sum / readings.length;
   const reached = readings.filter(p => p.value >= goal).length;
   const peakDay = monthDay(peak.date);
-  if (metric === 'steps' || metric === 'walking') {
+  if (metric === 'steps' || metric === 'walking' || metric === 'distanceKm') {
     const story = metric === 'steps' && reached
       ? '有 ' + reached + ' 天，走到了 ' + number(goal) + ' 步。'
       : readings.length === 1 ? peakDay + '，记下了这一天的脚步。'
@@ -72,6 +73,20 @@ export function posterStory(readings, metric, info, goal) {
       ? '日均 ' + number(Math.round(average)) + ' 步'
       : '单日最远 ' + number(peak.value) + ' km';
     return { lead: '这段时间，一共走了', value: sum, unit: info.unit, story, note, label: '累计' + info.name };
+  }
+  if (metric === 'azm') {
+    return {
+      lead: '这段时间，累计活跃区间', value: Math.round(sum), unit: '分钟', label: '累计活跃区间',
+      note: '日均 ' + number(average, 1) + ' 分钟',
+      story: peakDay + '最投入，累计了 ' + number(Math.round(peak.value)) + ' 分钟活跃区间。',
+    };
+  }
+  if (metric === 'totalCalories') {
+    return {
+      lead: '这段时间，日均消耗热量', value: Math.round(average), unit: 'kcal', label: '日均总消耗',
+      note: '最高 ' + number(Math.round(peak.value)) + ' kcal',
+      story: peakDay + '消耗最高，达到 ' + number(Math.round(peak.value)) + ' kcal。',
+    };
   }
   if (metric === 'weight') {
     const delta = last.value - first.value;
@@ -371,8 +386,15 @@ export async function openShare(data, days, initialMetric, dailyMetrics) {
   const canvas = form.querySelector('canvas'), save = form.querySelector('[data-save]'), folder = form.querySelector('[data-folder]');
   const close = form.querySelector('[data-close]');
   const message = form.querySelector('[role="status"]'), location = form.querySelector('[data-location]');
-  const metrics = { weight: { name: '体重', unit: 'kg', color: 'green' }, steps: dailyMetrics.steps,
-    walking: { name: '步行距离', unit: 'km', color: 'green' }, ...dailyMetrics };
+  const metrics = {
+    weight: { name: '体重', unit: 'kg', color: 'green' },
+    steps: dailyMetrics.steps,
+    walking: { name: '步行距离', unit: 'km', color: 'green' },
+    distanceKm: { name: '全天距离', unit: 'km', color: 'blue' },
+    azm: { name: '活跃区间', unit: '分钟', color: 'green' },
+    totalCalories: { name: '每日总消耗', unit: 'kcal', color: 'orange' },
+    ...dailyMetrics,
+  };
   const photo = await loadLandscape();
   metric.replaceChildren(...Object.entries(metrics).map(([key, info]) => new Option(info.name, key)));
   metric.value = initialMetric; from.value = days[0].date; to.value = days.at(-1).date; caption.value = '';
@@ -436,6 +458,231 @@ export async function openRouteShare(record, route) {
     try {
       const result = await savePoster(canvas, `PersonalHealth-路线-${record.date}.png`);
       location.textContent = result.message; folder.hidden = !result.folder;
+    } catch (e) {
+      location.textContent = e.name === 'AbortError' ? '已取消保存。' : '保存失败。' + (e.message || e);
+    } finally {
+      controls.forEach(el => { el.disabled = false; });
+    }
+  };
+  close.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (close.disabled) event.preventDefault(); };
+  preview();
+  dialog.showModal();
+}
+
+export function drawHeatmapCard(canvas, grid, caption, photo) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  const ink = '#173f36', muted = '#586e62', paper = '#faf8f0', white = '#fffef5';
+  const sans = '"Segoe UI", "Microsoft YaHei", sans-serif', serif = 'Georgia, "Songti SC", SimSun, serif';
+  function text(value, x, y, size, color = ink, font = sans, align = 'left', maxWidth = 720) {
+    ctx.font = size + 'px ' + font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.fillText(value, x, y, maxWidth);
+    return Math.min(maxWidth, ctx.measureText(value).width);
+  }
+
+  const { info, stats } = grid;
+  const period = `${grid.startDate.replaceAll('-', '.')}  —  ${grid.endDate.replaceAll('-', '.')}`;
+  const isSleep = grid.metric === 'sleep';
+  const heroFigure = isSleep
+    ? number((stats.average ?? 0) / 60, 1)
+    : info.formatTotal(stats.total).number;
+  const heroUnit = isSleep ? '小时' : info.formatTotal(stats.total).unit;
+
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, 800, 500);
+
+  // Hero banner
+  ctx.fillStyle = '#244c45';
+  ctx.fillRect(0, 0, 800, 152);
+  if (photo) {
+    const srcH = Math.min(photo.height, photo.width * 152 / 800);
+    ctx.drawImage(photo, 0, (photo.height - srcH) * 0.35, photo.width, srcH, 0, 0, 800, 152);
+  }
+  const shade = ctx.createLinearGradient(0, 152, 740, 0);
+  shade.addColorStop(0, '#0c2d29e0');
+  shade.addColorStop(0.55, '#102f3085');
+  shade.addColorStop(1, '#102f3055');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 800, 152);
+
+  ctx.fillStyle = '#e3b77a';
+  ctx.fillRect(36, 30, 22, 2);
+  text(`年度热力图 · ${grid.scopeLabel}`, 68, 35, 13, white);
+  text(`我的年度${info.name}`, 36, 102, 31, white, serif, 'left', 410);
+  text(period, 36, 129, 12, '#d9e5dc');
+
+  text(info.heroLead, 764, 54, 13, '#dce6df', sans, 'right', 280);
+  const unitW = text(heroUnit, 764, 118, 17, '#eef3ec', sans, 'right', 90);
+  text(heroFigure, 756 - unitW, 120, 52, white, serif, 'right', 320);
+
+  // Heatmap card
+  const cardX = 36, cardY = 172, cardW = 728, cardH = 166;
+  ctx.fillStyle = '#fffef9';
+  ctx.strokeStyle = '#e1e7da';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  const cols = Math.max(1, grid.weeks.length);
+  const gridX = 74, gridY = 204;
+  const maxGridW = cardX + cardW - 18 - gridX;
+  const step = Math.min(12.5, maxGridW / cols);
+  const gap = Math.max(1.8, step * 0.2);
+  const cellSize = step - gap;
+  const radius = Math.min(2.4, cellSize * 0.24);
+
+  // Month labels
+  for (const m of grid.months) {
+    text(m.label, gridX + m.weekIndex * step, gridY - 9, 10, muted, sans, 'left', 40);
+  }
+
+  // Weekday labels (Mon, Wed, Fri)
+  for (const [row, label] of [[0, '一'], [2, '三'], [4, '五']]) {
+    text(label, gridX - 10, gridY + row * step + cellSize * 0.82, 10, muted, sans, 'right', 20);
+  }
+
+  // Grid cells
+  grid.weeks.forEach((week, col) => {
+    week.forEach((cell, row) => {
+      if (!cell.inRange) return;
+      ctx.fillStyle = info.palette[cell.level] ?? info.palette[0];
+      ctx.beginPath();
+      ctx.roundRect(gridX + col * step, gridY + row * step, cellSize, cellSize, radius);
+      ctx.fill();
+    });
+  });
+
+  // Card footer: description + legend
+  const legendY = cardY + cardH - 18;
+  text(`${info.description} · 活跃 ${stats.activeDays} 天`, cardX + 18, legendY, 11, muted, sans, 'left', 420);
+  const swatchSize = 9.5, swatchGap = 3.5;
+  const rightEdge = cardX + cardW - 18;
+  text('高', rightEdge, legendY, 10, muted, sans, 'right', 20);
+  const swatchesEnd = rightEdge - 16;
+  info.palette.forEach((fill, idx) => {
+    const sx = swatchesEnd - (info.palette.length - idx) * (swatchSize + swatchGap);
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.roundRect(sx, legendY - 8.5, swatchSize, swatchSize, 2);
+    ctx.fill();
+  });
+  const swatchesStart = swatchesEnd - info.palette.length * (swatchSize + swatchGap);
+  text('低', swatchesStart - 5, legendY, 10, muted, sans, 'right', 20);
+
+  // Stats strip
+  const statsY = 368;
+  const statCols = [
+    ['记录天数', `${stats.recordedDays} 天`, `活跃 ${stats.activeDays} 天`],
+    ['日均', stats.average !== null ? info.formatAvg(stats.average) : '—', '按已记录日期统计'],
+    ['单日最高', stats.maxDay ? info.formatValue(stats.maxDay.value) : '—', stats.maxDay ? monthDay(stats.maxDay.date) : '—'],
+    ['最长连续', `${stats.longestStreak} 天`, '连续活跃天数'],
+  ];
+  statCols.forEach(([label, val, sub], idx) => {
+    const sx = 36 + idx * 184;
+    text(label, sx, statsY, 11, muted, sans, 'left', 170);
+    text(val, sx, statsY + 25, 20, ink, serif, 'left', 174);
+    text(sub, sx, statsY + 42, 10, '#7b8d7e', sans, 'left', 174);
+  });
+
+  // Optional caption
+  if (caption) {
+    ctx.fillStyle = '#ba8954';
+    ctx.fillRect(36, 426, 2, 22);
+    text(caption, 48, 442, 15, ink, serif, 'left', 716);
+  }
+
+  // Footer
+  ctx.fillStyle = '#d7dccf';
+  ctx.fillRect(36, 462, 728, 0.75);
+  text(`共 ${stats.recordedDays} 天记录`, 36, 484, 12, muted);
+  text('PersonalHealth', 764, 484, 15, ink, serif, 'right');
+
+  canvas.setAttribute(
+    'aria-label',
+    `${grid.scopeLabel}${info.name}年度热力图，${grid.startDate} 至 ${grid.endDate}，${info.heroLead} ${heroFigure} ${heroUnit}，共 ${stats.recordedDays} 天记录${caption ? '，' + caption : ''}`
+  );
+}
+
+async function copyPoster(canvas) {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    throw new Error('当前环境不支持直接复制图片，请点击「保存 PNG 图片」。');
+  }
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('无法生成 PNG 图片');
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  return '已复制图片到剪贴板，可直接粘贴分享。';
+}
+
+export async function openHeatmapShare(data, initialMetric = 'steps', initialScope = 'rolling') {
+  const dialog = document.querySelector('#heatmap-share-dialog');
+  const form = dialog.querySelector('form');
+  const { metric, scope, caption } = form.elements;
+  const canvas = form.querySelector('canvas');
+  const save = form.querySelector('[data-save]');
+  const copy = form.querySelector('[data-copy]');
+  const folder = form.querySelector('[data-folder]');
+  const close = form.querySelector('[data-close]');
+  const message = form.querySelector('[role="status"]');
+  const location = form.querySelector('[data-location]');
+
+  const photo = await loadLandscape();
+  metric.replaceChildren(...Object.values(HEATMAP_METRICS).map(info => new Option(info.name, info.key)));
+  const years = availableHeatmapYears(data);
+  scope.replaceChildren(
+    new Option('近一年', 'rolling'),
+    ...years.map(year => new Option(`${year} 年`, String(year)))
+  );
+  metric.value = HEATMAP_METRICS[initialMetric] ? initialMetric : 'steps';
+  scope.value = years.includes(Number(initialScope)) ? String(initialScope) : 'rolling';
+  caption.value = '';
+
+  let currentGrid = null;
+  function preview() {
+    currentGrid = buildHeatmapGrid(data, metric.value, scope.value);
+    const hasData = currentGrid.stats.recordedDays > 0;
+    canvas.hidden = save.disabled = copy.disabled = !hasData;
+    message.hidden = hasData;
+    message.textContent = `这段时间没有${currentGrid.info.name}记录。`;
+    location.textContent = '';
+    folder.hidden = true;
+    if (hasData) drawHeatmapCard(canvas, currentGrid, caption.value.trim(), photo);
+  }
+
+  form.oninput = preview;
+  folder.onclick = async () => {
+    try { await window.__TAURI__.core.invoke('open_share_folder'); }
+    catch (e) { location.textContent += '。打开文件夹失败。' + (e.message || e); }
+  };
+  copy.onclick = async () => {
+    if (copy.disabled) return;
+    copy.disabled = true;
+    location.textContent = '正在复制…';
+    try {
+      location.textContent = await copyPoster(canvas);
+    } catch (e) {
+      location.textContent = e.message || '复制失败，请保存 PNG 图片。';
+    } finally {
+      copy.disabled = !currentGrid?.stats.recordedDays;
+    }
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (save.disabled || !currentGrid) return;
+    const controls = [metric, scope, caption, save, copy, close];
+    controls.forEach(el => { el.disabled = true; });
+    location.textContent = '正在保存…';
+    folder.hidden = true;
+    try {
+      const scopeTag = currentGrid.scope === 'rolling' ? '近一年' : currentGrid.scope;
+      const fileName = `PersonalHealth-年度热力图-${currentGrid.info.name}-${scopeTag}.png`;
+      const result = await savePoster(canvas, fileName);
+      location.textContent = result.message;
+      folder.hidden = !result.folder;
     } catch (e) {
       location.textContent = e.name === 'AbortError' ? '已取消保存。' : '保存失败。' + (e.message || e);
     } finally {

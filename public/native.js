@@ -1,4 +1,4 @@
-import { addSleepTotals, DEFAULT_PREFERENCES, localDate, normalize, TIMEZONE, validateNote, validatePreferences } from './health-model.js';
+import { addSleepTotals, DEFAULT_PREFERENCES, localDate, normalize, normalizeIntraday, normalizeSwimLengths, TIMEZONE, validateNote, validatePreferences } from './health-model.js';
 import { collectHistory, planHistory, snapshotCoverage } from './history.js';
 import { routeFromRows } from './track.js';
 
@@ -23,12 +23,28 @@ function dataRequest({ type, operation, from, to, token, id }) {
       range: { start: civil(from), end: civil(end) }, windowSizeDays: 1, ...(token && { pageToken: token }),
     });
   }
-  const field = ({ sleep: 'sleep.interval.civil_end_time', exercise: 'exercise.interval.civil_start_time',
-    weight: 'weight.sample_time.physical_time' })[type] ?? type.replaceAll('-', '_') + '.date';
-  const bound = date => type === 'weight' ? new Date(date + 'T00:00:00+08:00').toISOString()
-    : type === 'sleep' || type === 'exercise' ? date + 'T00:00:00' : date;
+  if (operation === 'rollup') {
+    const startTime = new Date(from + 'T00:00:00+08:00').toISOString();
+    const endTime = new Date(end + 'T00:00:00+08:00').toISOString();
+    return google(resource + ':rollUp', [], {
+      range: { startTime, endTime }, windowSize: '3600s', ...(token && { pageToken: token }),
+    });
+  }
+  const field = ({
+    sleep: 'sleep.interval.civil_end_time',
+    exercise: 'exercise.interval.civil_start_time',
+    sedentary_period: 'sedentary_period.interval.civil_start_time',
+    swim_lengths_data: 'swim_lengths_data.interval.civil_start_time',
+    weight: 'weight.sample_time.physical_time',
+    height: 'height.sample_time.physical_time',
+  })[type.replaceAll('-', '_')] ?? type.replaceAll('-', '_') + '.date';
+  const bound = date => ['weight', 'height'].includes(type) ? new Date(date + 'T00:00:00+08:00').toISOString()
+    : ['sleep', 'exercise', 'sedentary-period', 'swim-lengths-data'].includes(type) ? date + 'T00:00:00' : date;
   const query = [['filter', `${field} >= "${bound(from)}" AND ${field} < "${bound(end)}"`]];
-  if (operation === 'reconcile') return google(resource + ':reconcile', query);
+  if (operation === 'reconcile') {
+    if (token) query.push(['pageToken', token]);
+    return google(resource + ':reconcile', query);
+  }
   query.push(['pageSize', type === 'exercise' || type === 'sleep' ? '25' : '500']);
   if (token) query.push(['pageToken', token]);
   return google(resource, query);
@@ -99,6 +115,45 @@ async function loadRoute(id, refresh) {
   }
 }
 
+async function collectAllPages(type, operation, from, to) {
+  const field = operation === 'rollup' ? 'rollupDataPoints' : 'dataPoints';
+  const points = [];
+  let token = '';
+  for (let i = 0; i < 20; i++) {
+    const doc = JSON.parse(await dataRequest({ type, operation, from, to, token }));
+    points.push(...(doc[field] ?? []));
+    token = doc.nextPageToken ?? '';
+    if (!token) break;
+  }
+  return { [field]: points };
+}
+
+const intradayJobs = new Map();
+async function loadIntraday(date, refresh) {
+  const cached = await storage('intraday', { date });
+  if (!refresh && cached && date < localDate()) return { ...cached, cached: true };
+  const [stepsDoc, hrDoc, sedentaryDoc] = await Promise.all([
+    collectAllPages('steps', 'rollup', date, date),
+    collectAllPages('heart-rate', 'rollup', date, date),
+    collectAllPages('sedentary-period', 'list', date, date),
+  ]);
+  const intraday = normalizeIntraday(date, stepsDoc, hrDoc, sedentaryDoc);
+  await storage('saveIntraday', { date, intraday });
+  return { ...intraday, cached: false };
+}
+
+const swimJobs = new Map();
+async function loadSwim(id, refresh) {
+  const { workout, cached } = await storage('swim', { id });
+  if (!refresh && cached && workout.updatedAt === cached.workoutUpdatedAt) return { ...cached, cached: true };
+  const from = workout.date;
+  const to = localDate(workout.end);
+  const swimDoc = await collectAllPages('swim-lengths-data', 'list', from, to);
+  const swim = normalizeSwimLengths(workout, swimDoc);
+  await storage('saveSwim', { id, swim });
+  return { ...swim, cached: false };
+}
+
 export async function nativeApi(url, options) {
   const data = options.body ? JSON.parse(options.body) : {};
   if (url === '/api/dashboard') {
@@ -116,6 +171,20 @@ export async function nativeApi(url, options) {
     sync = { running: true, kind, days: data.days, error: null, finishedAt: null };
     void synchronize(kind, data.days);
     return sync;
+  }
+  const intradayDate = url.match(/^\/api\/intraday\/(\d{4}-\d{2}-\d{2})$/)?.[1];
+  if (intradayDate) {
+    if (intradayJobs.has(intradayDate)) return intradayJobs.get(intradayDate);
+    const job = loadIntraday(intradayDate, data.refresh === true).finally(() => intradayJobs.delete(intradayDate));
+    intradayJobs.set(intradayDate, job);
+    return job;
+  }
+  const swimId = url.match(/^\/api\/workouts\/([a-f0-9]{24})\/swim$/)?.[1];
+  if (swimId) {
+    if (swimJobs.has(swimId)) return swimJobs.get(swimId);
+    const job = loadSwim(swimId, data.refresh === true).finally(() => swimJobs.delete(swimId));
+    swimJobs.set(swimId, job);
+    return job;
   }
   const id = url.match(/^\/api\/workouts\/([a-f0-9]{24})\/route$/)?.[1];
   if (!id) throw new Error('没有这个接口。');

@@ -14,10 +14,21 @@ const TYPES: &[&str] = &[
     "heart-rate",
     "daily-resting-heart-rate",
     "daily-heart-rate-variability",
+    "daily-sleep-temperature-derivations",
+    "daily-respiratory-rate",
+    "daily-oxygen-saturation",
+    "active-zone-minutes",
+    "active-minutes",
+    "time-in-heart-rate-zone",
+    "daily-heart-rate-zones",
+    "active-energy-burned",
+    "total-calories",
+    "distance",
     "weight",
+    "height",
     "exercise",
 ];
-const PARSER: i64 = 5;
+const PARSER: i64 = 6;
 
 pub struct Store {
     pub(super) root: PathBuf,
@@ -85,8 +96,10 @@ impl Store {
                 "days": rows(&db, "SELECT json_remove(payload,'$._updated') FROM days ORDER BY date")?,
                 "sleep": rows(&db, "SELECT payload FROM sleep ORDER BY date,id")?,
                 "weights": rows(&db, "SELECT payload FROM measurements ORDER BY at,id")?,
+                "latestHeightCm": db.query_row("SELECT json_extract(payload, '$.cm') FROM heights ORDER BY at DESC, id DESC LIMIT 1", [], |r| r.get::<_, Option<f64>>(0)).optional()?.flatten(),
                 "workouts": rows(&db, "SELECT json_remove(payload,'$.googleId') FROM workouts ORDER BY start DESC,id")?,
                 "cachedRouteIds": db.prepare("SELECT id FROM routes WHERE COALESCE(json_extract(payload, '$.pointCount'), 0) > 0")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?,
+                "cachedSwimIds": db.prepare("SELECT id FROM swim_details WHERE COALESCE(json_extract(payload, '$.lengthCount'), 0) > 0")?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?,
                 "notes": rows(&db, "SELECT payload FROM notes ORDER BY date")?,
                 "preferences": rows(&db, "SELECT payload FROM preferences WHERE id=1")?.pop(),
                 "lastSync": db.query_row("SELECT MAX(fetched_at) FROM snapshots", [], |r| r.get::<_,Option<String>>(0))?,
@@ -124,6 +137,42 @@ impl Store {
                 db.execute(
                     "INSERT OR REPLACE INTO routes VALUES(?,?)",
                     params![field(&data, "id")?, data["route"]],
+                )?;
+                Ok(Value::Null)
+            }
+            "intraday" => {
+                let date = field(&data, "date")?;
+                let cached: Option<Value> = db
+                    .query_row("SELECT payload FROM intraday WHERE date=?", [date], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                Ok(cached.unwrap_or(Value::Null))
+            }
+            "saveIntraday" => {
+                db.execute(
+                    "INSERT OR REPLACE INTO intraday VALUES(?,?)",
+                    params![field(&data, "date")?, data["intraday"]],
+                )?;
+                Ok(Value::Null)
+            }
+            "swim" => {
+                let id = field(&data, "id")?;
+                let workout: Value =
+                    db.query_row("SELECT payload FROM workouts WHERE id=?", [id], |r| {
+                        r.get(0)
+                    })?;
+                let cached: Option<Value> = db
+                    .query_row("SELECT payload FROM swim_details WHERE id=?", [id], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                Ok(json!({"workout": workout, "cached": cached}))
+            }
+            "saveSwim" => {
+                db.execute(
+                    "INSERT OR REPLACE INTO swim_details VALUES(?,?)",
+                    params![field(&data, "id")?, data["swim"]],
                 )?;
                 Ok(Value::Null)
             }
@@ -233,14 +282,20 @@ fn import(db: &mut Connection, snapshot: &Value) -> Result<()> {
             params![date, saved],
         )?;
     }
-    for (key, table, time) in [
-        ("sessions", "sleep", "date"),
-        ("weights", "measurements", "at"),
-        ("workouts", "workouts", "start"),
+    for (key, table, time, required) in [
+        ("sessions", "sleep", "date", true),
+        ("weights", "measurements", "at", true),
+        ("heights", "heights", "at", false),
+        ("workouts", "workouts", "start", true),
     ] {
+        let records = match snapshot[key].as_array() {
+            Some(list) => list,
+            None if !required => continue,
+            None => bail!("快照格式无效"),
+        };
         let sql = format!("INSERT INTO {table} VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET {time}=excluded.{time},payload=excluded.payload WHERE COALESCE(json_extract(payload,'$.fetchedAt'),'') <= ?4");
         let mut stmt = tx.prepare(&sql)?;
-        for record in snapshot[key].as_array().context("快照格式无效")? {
+        for record in records {
             let hash =
                 format!("{:x}", Sha256::digest(field(record, "id")?.as_bytes()))[..24].to_owned();
             let mut payload = record.clone();

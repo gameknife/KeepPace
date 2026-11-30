@@ -6,7 +6,7 @@
   "build": { "frontendDist": "../public" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "create": false, "title": "PersonalHealth · 个人健康空间", "width": 1240, "height": 820 }],
+    "windows": [{ "create": false, "title": "PersonalHealth · 个人健康空间", "width": 1440, "height": 920, "minWidth": 960, "minHeight": 680, "center": true }],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'"
     }

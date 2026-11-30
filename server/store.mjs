@@ -7,7 +7,7 @@ import { snapshotCoverage } from '../public/history.js';
 import { TIMEZONE, DEFAULT_PREFERENCES, localDate, normalize, addSleepTotals, validatePreferences, validateNote } from '../public/health-model.js';
 export { TIMEZONE, DEFAULT_PREFERENCES, METRICS, localDate } from '../public/health-model.js';
 
-const PARSER_VERSION = 5;
+const PARSER_VERSION = 6;
 const readJSON = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 export function normalizeSnapshot(directory) {
   return normalize(readJSON(path.join(directory, 'manifest.json')), type => readJSON(path.join(directory, type + '.json')),
@@ -55,7 +55,7 @@ export class HealthStore {
           const current = this.db.prepare('SELECT payload FROM sleep WHERE id = ?').get(session.id);
           if (!current || (JSON.parse(current.payload).fetchedAt ?? '') <= entry.manifest.fetched_at) this.db.prepare('INSERT OR REPLACE INTO sleep VALUES (?, ?, ?)').run(session.id, session.date, JSON.stringify({ ...session, fetchedAt: entry.manifest.fetched_at }));
         }
-        for (const [table, records, timestamp] of [['measurements', entry.weights, 'at'], ['workouts', entry.workouts, 'start']]) {
+        for (const [table, records, timestamp] of [['measurements', entry.weights, 'at'], ['heights', entry.heights ?? [], 'at'], ['workouts', entry.workouts, 'start']]) {
           for (const record of records) {
             const current = this.db.prepare(`SELECT payload FROM ${table} WHERE id = ?`).get(record.id);
             if (!current || (JSON.parse(current.payload).fetchedAt ?? '') <= entry.manifest.fetched_at) this.db.prepare(`INSERT OR REPLACE INTO ${table} VALUES (?, ?, ?)`).run(record.id, record[timestamp], JSON.stringify({ ...record, fetchedAt: entry.manifest.fetched_at }));
@@ -93,6 +93,22 @@ export class HealthStore {
     this.db.prepare('INSERT OR REPLACE INTO routes VALUES (?, ?)').run(id, JSON.stringify(payload));
     return payload;
   }
+  intraday(date) {
+    const row = this.db.prepare('SELECT payload FROM intraday WHERE date = ?').get(date);
+    return row ? JSON.parse(row.payload) : null;
+  }
+  saveIntraday(date, payload) {
+    this.db.prepare('INSERT OR REPLACE INTO intraday VALUES (?, ?)').run(date, JSON.stringify(payload));
+    return payload;
+  }
+  swim(id) {
+    const row = this.db.prepare('SELECT payload FROM swim_details WHERE id = ?').get(id);
+    return row ? JSON.parse(row.payload) : null;
+  }
+  saveSwim(id, payload) {
+    this.db.prepare('INSERT OR REPLACE INTO swim_details VALUES (?, ?)').run(id, JSON.stringify(payload));
+    return payload;
+  }
   savePreferences(value) {
     const preferences = validatePreferences(value);
     this.db.prepare('INSERT OR REPLACE INTO preferences VALUES (1, ?)').run(JSON.stringify(preferences));
@@ -109,9 +125,12 @@ export class HealthStore {
     const weights = this.db.prepare('SELECT payload FROM measurements ORDER BY at, id').all().map(row => JSON.parse(row.payload));
     const workouts = this.db.prepare('SELECT payload FROM workouts ORDER BY start DESC, id').all().map(row => { const { googleId, ...record } = JSON.parse(row.payload); return record; });
     const cachedRouteIds = this.db.prepare("SELECT id FROM routes WHERE COALESCE(json_extract(payload, '$.pointCount'), 0) > 0").all().map(row => row.id);
+    const cachedSwimIds = this.db.prepare("SELECT id FROM swim_details WHERE COALESCE(json_extract(payload, '$.lengthCount'), 0) > 0").all().map(row => row.id);
+    const latestHeightRow = this.db.prepare('SELECT payload FROM heights ORDER BY at DESC, id DESC LIMIT 1').get();
+    const latestHeightCm = latestHeightRow ? JSON.parse(latestHeightRow.payload).cm ?? null : null;
     addSleepTotals(days, sleep);
     return {
-      days, sleep, weights, workouts, cachedRouteIds, preferences: this.preferences(),
+      days, sleep, weights, latestHeightCm, workouts, cachedRouteIds, cachedSwimIds, preferences: this.preferences(),
       notes: this.db.prepare('SELECT payload FROM notes ORDER BY date').all().map(row => JSON.parse(row.payload)),
       timezone: TIMEZONE, today: localDate(),
       lastSync: this.db.prepare('SELECT MAX(fetched_at) AS time FROM snapshots').get().time,

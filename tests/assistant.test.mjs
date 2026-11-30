@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assistantSignals, bodyMilestones, dailyBriefing, isWalkingType,
-  sleepContextClues, workoutDisplay,
+  assistantSignals, bodyMilestones, computeBmi, computeSleepDip, dailyBriefing,
+  isWalkingType, recoveryAssessment, sleepContextClues, tagCorrelations,
+  weeklyAzmProgress, workoutDisplay,
 } from '../public/assistant.js';
 
 test('workoutDisplay keeps meaningful custom titles and recognizes power walking / aerobic workout', () => {
@@ -106,4 +107,66 @@ test('assistantSignals surfaces baseline comparison without boilerplate disclaim
   assert.match(signals[0].title, /连续 4 天/);
   assert.match(signals[2].title, /累计步行 6\.1 km/);
   assert.doesNotMatch(JSON.stringify(signals), /不作健康诊断|不包含小睡|单位为次\/分/);
+});
+
+test('recoveryAssessment, tagCorrelations, computeBmi, weeklyAzmProgress, and computeSleepDip compute accurate insights', () => {
+  const baselines = { rhr: 60, hrv: 45, respiratoryRate: 13.0, spo2: 96.5 };
+  const recover = recoveryAssessment(
+    { rhr: 65, hrv: 34, sleepTempDelta: 0.75, sleepTempStddev: 0.3, respiratoryRate: 15.0, spo2: 96.2 },
+    baselines,
+  );
+  assert.equal(recover.status, 'recover');
+  assert.ok(recover.flags.length >= 3);
+
+  const steady = recoveryAssessment(
+    { rhr: 60, hrv: 46, sleepTempDelta: 0.05, respiratoryRate: 13.1, spo2: 97.0 },
+    baselines,
+  );
+  assert.equal(steady.status, 'steady');
+
+  const corr = tagCorrelations({
+    days: [
+      { date: '2026-11-01', sleep: 360, hrv: 35, rhr: 64, sleepTempDelta: 0.3 },
+      { date: '2026-11-02', sleep: 370, hrv: 36, rhr: 63, sleepTempDelta: 0.25 },
+      { date: '2026-11-03', sleep: 450, hrv: 48, rhr: 58, sleepTempDelta: 0.0 },
+      { date: '2026-11-04', sleep: 460, hrv: 49, rhr: 58, sleepTempDelta: -0.05 },
+      { date: '2026-11-05', sleep: 455, hrv: 47, rhr: 59, sleepTempDelta: 0.02 },
+    ],
+    notes: [
+      { date: '2026-11-01', tags: ['alcohol'] },
+      { date: '2026-11-02', tags: ['alcohol'] },
+    ],
+  });
+  assert.equal(corr.length, 1);
+  assert.equal(corr[0].tag, 'alcohol');
+  assert.ok(corr[0].sleepDiff < -50);
+  assert.ok(corr[0].hrvDiff < -10);
+
+  assert.deepEqual(computeBmi(69.5, 177), { bmi: 22.2, category: '正常' });
+  assert.equal(computeBmi(69.5, null), null);
+
+  const azm = weeklyAzmProgress([
+    { date: '2026-11-23', azm: 40, azmZones: { fatBurn: 30, cardio: 10, peak: 0 } },
+    { date: '2026-11-25', azm: 120, azmZones: { fatBurn: 80, cardio: 30, peak: 10 } },
+  ], '2026-11-26', 150);
+  assert.equal(azm.total, 160);
+  assert.equal(azm.reached, true);
+  assert.equal(azm.fatBurn, 110);
+
+  const dip = computeSleepDip(
+    {
+      hours: [
+        { hour: 1, hrAvg: 55 },
+        { hour: 2, hrAvg: 54 },
+        { hour: 3, hrAvg: 56 },
+        { hour: 12, hrAvg: 75 },
+        { hour: 14, hrAvg: 80 },
+      ],
+    },
+    { start: '2026-11-25T16:30:00Z', end: '2026-11-25T20:00:00Z' },
+    58,
+  );
+  assert.equal(dip.sleepAvg, 55);
+  assert.equal(dip.belowRefPercent, 100);
+  assert.ok(dip.dipPercent > 20);
 });

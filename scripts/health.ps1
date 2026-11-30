@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path -Parent $PSScriptRoot
 $cliPath = Join-Path $projectDirectory '.tools\ghealth.exe'
 $configDirectory = Join-Path $projectDirectory '.private\ghealth'
-$readScopes = 'activity_and_fitness.readonly,health_metrics_and_measurements.readonly,sleep.readonly'
+$readScopes = 'activity_and_fitness.readonly,health_metrics_and_measurements.readonly,sleep.readonly,location.readonly'
 
 if (-not (Test-Path -LiteralPath $cliPath)) {
     throw 'ghealth.exe is missing. Build the CLI in .tools/google-health-cli first.'
@@ -60,11 +60,6 @@ try {
     }
 
     if ($Action -eq 'Login') {
-        $credentialsPath = Join-Path $configDirectory 'credentials.json'
-        if (Test-Path -LiteralPath $credentialsPath) {
-            $previousCredentials = Get-Content -LiteralPath $credentialsPath -Raw | ConvertFrom-Json
-            if ($previousCredentials.scopes -contains 'location.readonly') { $readScopes += ',location.readonly' }
-        }
         # Google displays the consent screen in the system browser; the user approves it.
         Invoke-HealthCli -CliArguments @('auth', 'login', '--scopes', $readScopes)
         return

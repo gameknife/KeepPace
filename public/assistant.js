@@ -91,6 +91,157 @@ export function computeBaselines(days, referenceDate, today) {
     sleep: average(pool.map(day => day.sleep)),
     rhr: average(pool.map(day => day.rhr)),
     hrv: average(pool.map(day => day.hrv)),
+    respiratoryRate: average(pool.map(day => day.respiratoryRate)),
+    spo2: average(pool.map(day => day.spo2)),
+    sleepTempDelta: average(pool.map(day => day.sleepTempDelta)),
+    azm: average(pool.filter(day => day.date < today).map(day => day.azm)),
+    distanceKm: average(pool.filter(day => day.date < today).map(day => day.distanceKm)),
+    totalCalories: average(pool.filter(day => day.date < today).map(day => day.totalCalories)),
+  };
+}
+
+export function recoveryAssessment(day, baselines) {
+  if (!day) return { status: 'none', label: '暂无数据', summary: '', flags: [] };
+  const hasAny = [day.rhr, day.hrv, day.sleepTempDelta, day.respiratoryRate, day.spo2].some(valid);
+  if (!hasAny) return { status: 'none', label: '暂无生理恢复数据', summary: '', flags: [] };
+
+  const flags = [];
+  if (valid(day.sleepTempDelta)) {
+    const threshold = valid(day.sleepTempStddev) && day.sleepTempStddev > 0 ? Math.max(0.5, day.sleepTempStddev * 1.5) : 0.6;
+    if (day.sleepTempDelta >= threshold) {
+      flags.push({ key: 'sleepTempDelta', tone: 'warn', text: `皮肤温度较基线高 +${numText(day.sleepTempDelta, 2)}°C` });
+    } else if (day.sleepTempDelta <= -threshold) {
+      flags.push({ key: 'sleepTempDelta', tone: 'info', text: `皮肤温度较基线低 ${numText(day.sleepTempDelta, 2)}°C` });
+    }
+  }
+  if (valid(day.rhr) && valid(baselines.rhr)) {
+    const diff = day.rhr - baselines.rhr;
+    if (diff >= 3) flags.push({ key: 'rhr', tone: 'warn', text: `静息心率偏高 +${Math.round(diff)} 次/分` });
+    else if (diff <= -2) flags.push({ key: 'rhr', tone: 'good', text: `静息心率偏低 ${Math.round(diff)} 次/分` });
+  }
+  if (valid(day.hrv) && valid(baselines.hrv)) {
+    const diff = day.hrv - baselines.hrv;
+    if (diff <= -Math.max(5, baselines.hrv * 0.15)) flags.push({ key: 'hrv', tone: 'warn', text: `HRV 偏低 ${Math.round(diff)} ms` });
+    else if (diff >= Math.max(5, baselines.hrv * 0.15)) flags.push({ key: 'hrv', tone: 'good', text: `HRV 充沛 +${Math.round(diff)} ms` });
+  }
+  if (valid(day.respiratoryRate) && valid(baselines.respiratoryRate)) {
+    const diff = day.respiratoryRate - baselines.respiratoryRate;
+    if (diff >= 1.5) flags.push({ key: 'respiratoryRate', tone: 'warn', text: `呼吸频率偏高 +${numText(diff, 1)} 次/分` });
+  }
+  if (valid(day.spo2) && day.spo2 < 94) {
+    flags.push({ key: 'spo2', tone: 'warn', text: `夜间血氧偏低 ${numText(day.spo2, 1)}%` });
+  }
+
+  const warns = flags.filter(f => f.tone === 'warn');
+  if (warns.length >= 2) {
+    return { status: 'recover', label: '建议放缓节奏', summary: '多项生理指标同时偏离常态，身体可能正在疲劳或恢复期，今天适合温和活动与早睡。', flags };
+  }
+  if (warns.length === 1) {
+    return { status: 'watch', label: '略有波动', summary: `${warns[0].text}，可结合体感决定今日运动强度。`, flags };
+  }
+  return { status: 'steady', label: '基线平稳', summary: '夜间体温、呼吸、血氧与心率指标均落在个人常态区间。', flags };
+}
+
+export function tagCorrelations(data, minSamples = 2) {
+  const noteByDate = new Map((data.notes ?? []).map(note => [note.date, note]));
+  const days = data.days ?? [];
+  const results = [];
+  for (const [tag, meta] of Object.entries(TAG_META)) {
+    const tagged = days.filter(day => noteByDate.get(day.date)?.tags?.includes(tag));
+    const others = days.filter(day => !noteByDate.get(day.date)?.tags?.includes(tag));
+    if (tagged.length < minSamples || others.length < 3) continue;
+    const diffOf = key => {
+      const a = average(tagged.map(d => d[key]));
+      const b = average(others.map(d => d[key]));
+      return valid(a) && valid(b) ? a - b : null;
+    };
+    const sleepDiff = diffOf('sleep');
+    const hrvDiff = diffOf('hrv');
+    const rhrDiff = diffOf('rhr');
+    const tempDiff = diffOf('sleepTempDelta');
+    const notes = [];
+    if (valid(sleepDiff) && Math.abs(sleepDiff) >= 10) notes.push(`睡眠${sleepDiff > 0 ? '多' : '少'} ${Math.round(Math.abs(sleepDiff))} 分`);
+    if (valid(hrvDiff) && Math.abs(hrvDiff) >= 2) notes.push(`HRV ${hrvDiff > 0 ? '+' : ''}${numText(hrvDiff, 1)} ms`);
+    if (valid(rhrDiff) && Math.abs(rhrDiff) >= 1) notes.push(`静息心率 ${rhrDiff > 0 ? '+' : ''}${numText(rhrDiff, 1)}`);
+    if (valid(tempDiff) && Math.abs(tempDiff) >= 0.15) notes.push(`皮肤温差 ${tempDiff > 0 ? '+' : ''}${numText(tempDiff, 2)}°C`);
+    results.push({
+      tag,
+      icon: meta.icon,
+      label: meta.label,
+      count: tagged.length,
+      sleepDiff,
+      hrvDiff,
+      rhrDiff,
+      tempDiff,
+      summary: notes.length ? notes.join(' · ') : '与平时生理指标基本持平',
+    });
+  }
+  return results.sort((a, b) => b.count - a.count);
+}
+
+export function computeBmi(kg, heightCm) {
+  if (!valid(kg) || !valid(heightCm) || heightCm <= 0) return null;
+  const meters = heightCm / 100;
+  const bmi = Math.round((kg / (meters * meters)) * 10) / 10;
+  const category = bmi < 18.5 ? '偏轻' : bmi < 24 ? '正常' : bmi < 28 ? '偏高' : '偏重';
+  return { bmi, category };
+}
+
+export function weeklyAzmProgress(days, referenceDate, weeklyGoal = 150) {
+  if (!referenceDate) return null;
+  const ref = new Date(`${referenceDate}T12:00:00Z`);
+  const mondayOffset = (ref.getUTCDay() + 6) % 7;
+  const weekStart = shiftDate(referenceDate, -mondayOffset);
+  const weekEnd = shiftDate(weekStart, 6);
+  const byDate = new Map(days.map(d => [d.date, d]));
+  let total = 0, fatBurn = 0, cardio = 0, peak = 0, daysWithData = 0;
+  const daily = [];
+  for (let i = 0; i < 7; i++) {
+    const date = shiftDate(weekStart, i);
+    const day = byDate.get(date);
+    const value = valid(day?.azm) ? day.azm : null;
+    if (value !== null) {
+      total += value;
+      fatBurn += day.azmZones?.fatBurn ?? 0;
+      cardio += day.azmZones?.cardio ?? 0;
+      peak += day.azmZones?.peak ?? 0;
+      daysWithData++;
+    }
+    daily.push({ date, azm: value });
+  }
+  if (!daysWithData) return null;
+  return {
+    weekStart,
+    weekEnd,
+    total,
+    fatBurn,
+    cardio,
+    peak,
+    goal: weeklyGoal,
+    percent: Math.min(100, Math.round((total / Math.max(1, weeklyGoal)) * 100)),
+    reached: total >= weeklyGoal,
+    daily,
+  };
+}
+
+export function computeSleepDip(intraday, sleepSession, rhr) {
+  if (!intraday?.hours?.length || !sleepSession?.start || !sleepSession?.end) return null;
+  const startHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Singapore', hour: 'numeric', hourCycle: 'h23' }).format(new Date(sleepSession.start))) % 24;
+  const endHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Singapore', hour: 'numeric', hourCycle: 'h23' }).format(new Date(sleepSession.end))) % 24;
+  const isSleepHour = h => startHour <= endHour ? (h >= startHour && h <= endHour) : (h >= startHour || h <= endHour);
+  const sleepHours = intraday.hours.filter(item => isSleepHour(item.hour) && valid(item.hrAvg));
+  const awakeHours = intraday.hours.filter(item => !isSleepHour(item.hour) && valid(item.hrAvg));
+  if (!sleepHours.length) return null;
+  const sleepAvg = average(sleepHours.map(item => item.hrAvg));
+  const awakeAvg = average(awakeHours.map(item => item.hrAvg));
+  const ref = valid(rhr) ? rhr : awakeAvg;
+  const belowRefCount = valid(ref) ? sleepHours.filter(item => item.hrAvg <= ref).length : null;
+  const dipPercent = valid(awakeAvg) && awakeAvg > 0 ? Math.round(((awakeAvg - sleepAvg) / awakeAvg) * 100) : null;
+  return {
+    sleepAvg: Math.round(sleepAvg * 10) / 10,
+    awakeAvg: valid(awakeAvg) ? Math.round(awakeAvg * 10) / 10 : null,
+    belowRefPercent: belowRefCount !== null ? Math.round((belowRefCount / sleepHours.length) * 100) : null,
+    dipPercent,
   };
 }
 

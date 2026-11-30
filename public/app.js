@@ -1,11 +1,13 @@
 import { routeGeometry } from '/route-geometry.js';
 import { createRouteMap } from '/route-map.js';
 import { estimatePointPaces, formatPace } from '/pace.js';
-import { dailyWeights, openRouteShare, openShare, trendPath } from '/trend-image.js';
+import { dailyWeights, openHeatmapShare, openRouteShare, openShare, trendPath } from '/trend-image.js';
+import { availableHeatmapYears, buildHeatmapGrid, HEATMAP_METRICS, HEATMAP_METRIC_KEYS } from '/heatmap.js';
 import {
-  assistantSignals, bodyMilestones, computeBaselines, dailyBriefing,
-  isWalkingType, periodRecap, relativeSyncText, sleepContextClues,
-  TAG_META, workoutDisplay, workoutTypeLabel,
+  assistantSignals, bodyMilestones, computeBaselines, computeBmi, computeSleepDip,
+  dailyBriefing, isWalkingType, periodRecap, recoveryAssessment, relativeSyncText,
+  sleepContextClues, TAG_META, tagCorrelations, weeklyAzmProgress, workoutDisplay,
+  workoutTypeLabel,
 } from '/assistant.js';
 
 let activeRouteMap = null;
@@ -68,10 +70,12 @@ const mapTones = [['sage', '森系'], ['minimal', '素雅'], ['original', '原�
 const savedMapTone = localStorage.getItem('personalHealth.mapTone');
 const state = {
   data: null, selected: null, view: 'overview', metric: 'steps', rangeChoice: 7, customDays: 180,
+  heatmapMetric: 'steps', heatmapScope: 'rolling',
   workoutType: 'all', workoutOnlyDay: false, workoutOnlyGps: false,
   workoutLayout: localStorage.getItem('personalHealth.workoutLayout') === 'table' ? 'table' : 'cards',
   mapTone: mapTones.some(([id]) => id === savedMapTone) ? savedMapTone : 'sage',
-  routes: new Map(), silentSync: false, pendingAutoJournal: false,
+  routes: new Map(), swims: new Map(), intraday: new Map(), intradayLoading: new Set(), intradayErrors: new Map(),
+  silentSync: false, pendingAutoJournal: false,
   get range() { return this.rangeChoice === 'custom' ? this.customDays : this.rangeChoice; },
 };
 const $ = selector => document.querySelector(selector);
@@ -89,6 +93,7 @@ async function load() {
   state.data.weights ??= [];
   state.data.workouts ??= [];
   state.data.cachedRouteIds ??= [];
+  state.data.cachedSwimIds ??= [];
   state.selected ??= state.data.days.at(-1)?.date ?? state.data.today;
   render();
   if (state.pendingAutoJournal) {
@@ -238,7 +243,7 @@ function render() {
       </div>
     </aside>
     <div class="workspace">
-      <main>
+      <main class="view-${state.view}">
         <header class="page-heading">
           <div class="heading-copy">
             <div class="heading-date">${escape(head.eyebrow)}</div>
@@ -262,33 +267,33 @@ function render() {
 }
 
 function toolbarSection(isPastDay) {
-  const showRange = state.view !== 'overview';
-  const showDayStrip = state.view === 'overview' || state.view === 'sleep';
+  if (state.view === 'overview') return '';
+  const showDayStrip = state.view === 'sleep';
   const rangeControls = `<div class="segmented" role="group" aria-label="显示时间范围">${[...rangePresets, 'custom'].map(range => {
     const selected = state.rangeChoice === range;
     const label = range === 'custom' ? (selected ? `自定义 · ${state.customDays} 天` : '自定义') : `${range} 天`;
     return `<button data-range="${range}" class="${selected ? 'selected' : ''}" aria-pressed="${selected}">${label}</button>`;
   }).join('')}</div>`;
   const strip = showDayStrip ? `<div class="day-strip" aria-label="选择日期">${periodDays().slice(-7).map(day => `<button data-date="${day.date}" class="day-pill ${state.selected === day.date ? 'selected' : ''}"><span>${weekDay(day.date)}</span><strong>${Number(day.date.slice(-2))}</strong><i class="${valid(day.steps) || valid(day.sleep) ? 'has-data' : ''}"></i>${state.selected === day.date && day.date === state.data.today ? '<em>今天</em>' : ''}</button>`).join('')}${isPastDay ? `<button class="text-button date-reset" id="latest-day">回到最新 ${icon('arrow')}</button>` : ''}</div>` : '';
-  if (!showRange) return `<section class="compact-bar">${strip}</section>`;
   return `<section class="date-toolbar">${showDayStrip ? `<div class="date-title">${icon('sun')}<strong>${dateLabel(state.selected)}</strong><span>${state.selected === state.data.today ? '今天' : '周' + weekDay(state.selected)}</span></div>` : '<div class="date-title"><strong>时间范围</strong></div>'}${rangeControls}${isPastDay && showDayStrip ? `<button class="text-button date-reset" id="latest-day">回到最新 ${icon('arrow')}</button>` : ''}</section>${strip}`;
 }
 
 function syncMessage() {
   const sync = state.data.sync;
-  if (!sync.running && !sync.error && state.data.connected === false) return '<div class="notice"><span>点击「连接 Google Health」，在系统浏览器中确认授权后，应用会自动同步。</span></div>';
+  if (!sync.running && !sync.error && state.data.connected === false) return '<div class="notice"><span>在系统浏览器中确认 Google Health 授权后会自动同步。允许读取运动 GPS 后可查看路线。</span></div>';
   if (sync.error && (!state.silentSync || /授权已失效|重新连接/.test(sync.error))) return `<div class="notice error">${icon('info')}<span>${escape(sync.error)}</span><button class="text-button" id="reconnect">重新连接</button></div>`;
-  if (sync.running && (sync.kind === 'login' || sync.kind === 'gps-login')) return `<div class="notice">${icon('info')}<span>请在浏览器中完成${sync.kind === 'gps-login' ? '位置只读' : ''}授权，完成后会自动同步。</span></div>`;
+  if (sync.running && (sync.kind === 'login' || sync.kind === 'gps-login')) return `<div class="notice">${icon('info')}<span>请在浏览器中完成授权。运动 GPS 只读权限用于显示路线。</span></div>`;
   if (sync.running && !state.silentSync) return `<div class="notice">${icon('refresh')}<span>正在更新最近 ${sync.days ?? 90} 天的健康记录…</span></div>`;
   return '';
 }
 
 function overviewPage() {
   return `
+    ${annualHeatmapPanel()}
     ${metricCards()}
     <div class="quick-row">${quickCheckinPanel()}${todayHighlightsPanel()}</div>
     <div class="overview-grid">${trendPanel(true)}${insightsPanel()}</div>
-    ${sleepPreviewStrip()}
+    ${intradayPanel()}
   `;
 }
 
@@ -359,37 +364,181 @@ function todayHighlightsPanel() {
   const weight = state.data.weights.filter(record => record.date <= state.selected).at(-1);
   const prevWeight = weight ? state.data.weights.filter(record => record.date < weight.date).at(-1) : null;
   const weightDelta = weight && prevWeight ? weight.kg - prevWeight.kg : null;
+  const sleep = mainSleep();
+  const day = selectedDay();
+  const baselines = computeBaselines(state.data.days, state.selected, state.data.today);
+  const assessment = recoveryAssessment(day, baselines);
+  const palette = { AWAKE: '#d9b27b', REM: '#b5a6dc', LIGHT: '#8171b4', DEEP: '#4e3e7e' };
+  const stageTotal = sleep ? Math.max(1, ['DEEP', 'LIGHT', 'REM', 'AWAKE'].reduce((sum, k) => sum + (sleep.summary[k] ?? 0), 0)) : 0;
 
-  return `<section class="panel highlights-panel" aria-label="当日活动与体重">
-    <div class="highlight-block">
-      <div class="highlight-head">
-        <span>${icon('workout')} ${state.selected === state.data.today ? '今日锻炼' : '当天锻炼'}</span>
-        <button class="text-button" data-open-view="activity">全部 ${icon('arrow')}</button>
+  return `<div class="highlights-stack" aria-label="当日摘要">
+    ${sleep ? `<button type="button" class="panel highlight-sleep" id="sleep-detail">
+      <div class="highlight-sleep-top">
+        <span>${icon('moon')} ${state.selected === state.data.today ? '昨晚睡眠' : '当晚睡眠'} · ${clock(sleep.start)}–${clock(sleep.end)}</span>
+        <div class="highlight-sleep-right">
+          ${assessment.status !== 'none' ? `<em class="status-pill status-${assessment.status}">${escape(assessment.label)}</em>` : ''}
+          <strong>${durationText(sleep.minutes)}</strong>
+        </div>
       </div>
-      ${workouts.length ? `<div class="mini-workout-list">${workouts.slice(0, 2).map(record => {
-        const { title } = workoutDisplay(record);
-        const hasRoute = record.hasGps === true || hasCachedRoute(record.id);
-        const bits = [secondsText(record.activeSeconds ?? record.elapsedSeconds)];
-        if (valid(record.distanceKm) && record.distanceKm > 0) bits.unshift(`${valueText(record.distanceKm, 2)} km`);
-        return `<button class="mini-workout-item" data-workout="${record.id}">
-          <div><strong>${escape(title)}</strong>${hasRoute ? '<span class="gps-session-badge">路线</span>' : ''}</div>
-          <span>${bits.join(' · ')}</span>
-        </button>`;
-      }).join('')}</div>` : `<p class="quiet-empty">${state.selected === state.data.today ? '今天还没记录锻炼' : '当天没有锻炼记录'}</p>`}
+      <div class="sleep-ratio-bar compact" aria-label="睡眠分期比例">
+        ${['DEEP', 'LIGHT', 'REM', 'AWAKE'].map(key => {
+          const mins = sleep.summary[key] ?? 0;
+          return mins ? `<i style="width:${(mins / stageTotal) * 100}%;background:${palette[key]}"></i>` : '';
+        }).join('')}
+      </div>
+    </button>` : ''}
+    <section class="panel highlights-panel">
+      <div class="highlight-block">
+        <div class="highlight-head">
+          <span>${icon('workout')} ${state.selected === state.data.today ? '今日锻炼' : '当天锻炼'}</span>
+          <button class="text-button" data-open-view="activity">全部 ${icon('arrow')}</button>
+        </div>
+        ${workouts.length ? `<div class="mini-workout-list">${workouts.slice(0, 2).map(record => {
+          const { title } = workoutDisplay(record);
+          const hasRoute = record.hasGps === true || hasCachedRoute(record.id);
+          const bits = [secondsText(record.activeSeconds ?? record.elapsedSeconds)];
+          if (valid(record.distanceKm) && record.distanceKm > 0) bits.unshift(`${valueText(record.distanceKm, 2)} km`);
+          return `<button class="mini-workout-item" data-workout="${record.id}">
+            <div><strong>${escape(title)}</strong>${hasRoute ? '<span class="gps-session-badge">路线</span>' : ''}</div>
+            <span>${bits.join(' · ')}</span>
+          </button>`;
+        }).join('')}</div>` : `<p class="quiet-empty">${state.selected === state.data.today ? '今天还没记录锻炼' : '当天没有锻炼记录'}</p>`}
+      </div>
+      <button class="highlight-weight" data-open-view="body">
+        <div><span>${icon('scale')} 最近体重</span><strong>${weight ? valueText(weight.kg, 1) + '<small> kg</small>' : '—'}</strong></div>
+        <div class="highlight-weight-meta">
+          <span>${weight ? dateLabel(weight.date) : '尚未称重'}</span>
+          ${weightDelta !== null && Math.abs(weightDelta) >= 0.05 ? `<em class="${weightDelta < 0 ? 'down' : 'up'}">${weightDelta > 0 ? '+' : ''}${valueText(weightDelta, 1)} kg</em>` : ''}
+        </div>
+      </button>
+    </section>
+  </div>`;
+}
+
+function intradayPanel() {
+  const date = state.selected;
+  const cached = state.intraday.get(date);
+  const loading = state.intradayLoading.has(date);
+  const error = state.intradayErrors.get(date);
+  const sleep = mainSleep(date);
+  const day = selectedDay();
+
+  if (!cached) {
+    return `<section class="panel intraday-panel" aria-label="24 小时日内节律与久坐">
+      <div class="panel-heading">
+        <div>
+          <h2>${date === state.data.today ? '今日' : dateLabel(date)} 24 小时节律与久坐</h2>
+          <p>按需读取小时级步数、心率波动、久坐时段与夜间心率下探，并缓存在本机</p>
+        </div>
+        <button type="button" class="button secondary" data-load-intraday="${date}" ${loading ? 'disabled' : ''}>${loading ? '读取中…' : '查看 24 小时节律'}</button>
+      </div>
+      ${error ? `<p class="intraday-error">${escape(error)}</p>` : ''}
+    </section>`;
+  }
+
+  const hours = cached.hours ?? [];
+  const maxSteps = Math.max(500, ...hours.map(h => h.steps ?? 0));
+  const hrVals = hours.flatMap(h => [h.hrMin, h.hrAvg, h.hrMax]).filter(valid);
+  const hrMin = hrVals.length ? Math.max(35, Math.floor((Math.min(...hrVals) - 5) / 5) * 5) : 50;
+  const hrMax = hrVals.length ? Math.ceil((Math.max(...hrVals) + 5) / 5) * 5 : 120;
+  const W = 720, H = 170, padL = 36, padR = 36, padT = 16, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const colW = plotW / 24;
+  const hrY = v => padT + (1 - (v - hrMin) / Math.max(1, hrMax - hrMin)) * plotH;
+
+  const stepBars = hours.map((h, i) => {
+    const x = padL + i * colW + 4;
+    const w = Math.max(4, colW - 8);
+    const barH = valid(h.steps) ? Math.round((h.steps / maxSteps) * plotH) : 0;
+    const y = padT + plotH - barH;
+    const tip = `${String(h.hour).padStart(2, '0')}:00 · ${valid(h.steps) ? valueText(h.steps) + ' 步' : '无步数'}${valid(h.hrAvg) ? ` · 心率 ${valueText(h.hrAvg, 0)} (${h.hrMin ?? '—'}–${h.hrMax ?? '—'})` : ''}`;
+    return `<g><rect x="${x}" y="${y}" width="${w}" height="${barH}" rx="2.5" class="intraday-step-bar"><title>${escape(tip)}</title></rect></g>`;
+  }).join('');
+
+  const hrPts = hours
+    .map((h, i) => valid(h.hrAvg) ? [padL + i * colW + colW / 2, hrY(h.hrAvg), h] : null);
+  const hrSegments = [];
+  let cur = [];
+  for (const pt of hrPts) {
+    if (!pt) { if (cur.length) hrSegments.push(cur); cur = []; }
+    else cur.push(pt);
+  }
+  if (cur.length) hrSegments.push(cur);
+  const hrLines = hrSegments.map(seg => seg.length > 1
+    ? `<polyline points="${seg.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}" fill="none" class="intraday-hr-line"/>`
+    : `<circle cx="${seg[0][0].toFixed(1)}" cy="${seg[0][1].toFixed(1)}" r="2.5" class="intraday-hr-dot"/>`
+  ).join('');
+  const hrDots = hrPts.filter(Boolean).map(([cx, cy, h]) =>
+    `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.6" class="intraday-hr-dot"><title>${String(h.hour).padStart(2, '0')}:00 · 心率均 ${valueText(h.hrAvg, 1)} (${h.hrMin ?? '—'}–${h.hrMax ?? '—'} 次/分)</title></circle>`
+  ).join('');
+
+  const hourTicks = [0, 4, 8, 12, 16, 20, 23].map(h =>
+    `<text x="${padL + h * colW + colW / 2}" y="${H - 6}" text-anchor="middle" class="chart-axis">${String(h).padStart(2, '0')}:00</text>`
+  ).join('');
+  const hrAxis = [hrMin, Math.round((hrMin + hrMax) / 2), hrMax].map(v =>
+    `<text x="${W - padR + 6}" y="${hrY(v) + 4}" class="chart-axis">${v}</text>`
+  ).join('');
+
+  const longestSeg = (cached.sedentary ?? []).reduce((best, item) => (!best || item.minutes > best.minutes) ? item : best, null);
+  const dip = computeSleepDip(cached, sleep, day.rhr);
+
+  return `<section class="panel intraday-panel" aria-label="24 小时日内节律与久坐">
+    <div class="panel-heading">
+      <div>
+        <h2>${date === state.data.today ? '今日' : dateLabel(date)} 24 小时节律与久坐</h2>
+        <p>绿柱为每小时步数，橙线为每小时平均心率</p>
+      </div>
+      <button type="button" class="text-button" data-refresh-intraday="${date}" ${loading ? 'disabled' : ''}>${icon('refresh')} ${loading ? '更新中…' : '刷新'}</button>
     </div>
-    <button class="highlight-weight" data-open-view="body">
-      <div><span>${icon('scale')} 最近体重</span><strong>${weight ? valueText(weight.kg, 1) + '<small> kg</small>' : '—'}</strong></div>
-      <div class="highlight-weight-meta">
-        <span>${weight ? dateLabel(weight.date) : '尚未称重'}</span>
-        ${weightDelta !== null && Math.abs(weightDelta) >= 0.05 ? `<em class="${weightDelta < 0 ? 'down' : 'up'}">${weightDelta > 0 ? '+' : ''}${valueText(weightDelta, 1)} kg</em>` : ''}
+    <div class="intraday-chart-wrap">
+      <svg viewBox="0 0 ${W} ${H}" class="intraday-svg" role="img" aria-label="24 小时步数与心率分布">
+        <line x1="${padL}" x2="${W - padR}" y1="${padT + plotH}" y2="${padT + plotH}" class="chart-gridline"/>
+        <line x1="${padL}" x2="${W - padR}" y1="${padT + plotH / 2}" y2="${padT + plotH / 2}" class="chart-gridline"/>
+        ${stepBars}${hrLines}${hrDots}${hourTicks}${hrAxis}
+      </svg>
+    </div>
+    <div class="intraday-stats">
+      <div>
+        <span>总久坐时长</span>
+        <strong>${cached.totalSedentaryMinutes ? durationText(cached.totalSedentaryMinutes) : '—'}</strong>
+        <small>${cached.sedentary?.length ? `共 ${cached.sedentary.length} 段` : '无久坐记录'}</small>
       </div>
-    </button>
+      <div>
+        <span>最长连续久坐</span>
+        <strong>${cached.longestSedentaryMinutes ? `${cached.longestSedentaryMinutes} 分钟` : '—'}</strong>
+        <small>${longestSeg ? `${clock(longestSeg.start)}–${clock(longestSeg.end)}` : '—'}</small>
+      </div>
+      <div>
+        <span>夜间心率下探</span>
+        <strong>${dip && valid(dip.dipPercent) ? `${dip.dipPercent > 0 ? '-' : '+'}${Math.abs(dip.dipPercent)}%` : '—'}</strong>
+        <small>${dip ? `睡时均 ${dip.sleepAvg}${valid(dip.belowRefPercent) ? ` · ${dip.belowRefPercent}% 低于静息` : ''}` : '需同日主睡眠与心率'}</small>
+      </div>
+    </div>
   </section>`;
+}
+
+async function fetchIntraday(date, refresh = false) {
+  if (state.intradayLoading.has(date)) return;
+  state.intradayLoading.add(date);
+  state.intradayErrors.delete(date);
+  render();
+  try {
+    const result = await api(`/api/intraday/${date}`, { method: 'POST', body: JSON.stringify({ refresh }) });
+    state.intraday.set(date, result);
+  } catch (error) {
+    state.intradayErrors.set(date, error.message);
+  } finally {
+    state.intradayLoading.delete(date);
+    render();
+  }
 }
 
 function sleepPreviewStrip() {
   const sleep = mainSleep();
   if (!sleep) return '';
+  const day = selectedDay();
+  const baselines = computeBaselines(state.data.days, state.selected, state.data.today);
+  const assessment = recoveryAssessment(day, baselines);
   const naps = state.data.sleep.filter(session => session.date === state.selected && session.nap);
   const napMins = naps.reduce((sum, nap) => sum + (nap.minutes ?? 0), 0);
   const stageNames = { AWAKE: '清醒', REM: '快速眼动', LIGHT: '浅睡', DEEP: '深睡' };
@@ -397,8 +546,8 @@ function sleepPreviewStrip() {
   const total = Math.max(1, ['DEEP', 'LIGHT', 'REM', 'AWAKE'].reduce((sum, k) => sum + (sleep.summary[k] ?? 0), 0));
   return `<section class="panel sleep-strip">
     <div class="panel-heading">
-      <div><h2>${state.selected === state.data.today ? '昨晚睡眠' : `${dateLabel(state.selected)} 睡眠`}</h2><p>${clock(sleep.start)} – ${clock(sleep.end)} · 实际睡了 ${durationText(sleep.minutes)}${napMins ? ` · 另小睡 ${napMins} 分钟` : ''}</p></div>
-      <button class="text-button" id="sleep-detail">睡眠与恢复 ${icon('arrow')}</button>
+      <div><h2>${state.selected === state.data.today ? '昨晚睡眠' : `${dateLabel(state.selected)} 睡眠`}</h2><p>${clock(sleep.start)} – ${clock(sleep.end)} · ${durationText(sleep.minutes)}${napMins ? ` · 小睡 ${napMins}分` : ''}</p></div>
+      <button class="text-button" id="sleep-detail">详情 ${icon('arrow')}</button>
     </div>
     <div class="sleep-ratio-bar" aria-label="睡眠分期比例">
       ${['DEEP', 'LIGHT', 'REM', 'AWAKE'].map(key => {
@@ -408,6 +557,7 @@ function sleepPreviewStrip() {
       }).join('')}
     </div>
     <div class="sleep-strip-legend">${['DEEP', 'LIGHT', 'REM', 'AWAKE'].map(key => `<span><i style="background:${palette[key]}"></i>${stageNames[key]} <strong>${valid(sleep.summary[key]) ? sleep.summary[key] : '—'}</strong> 分</span>`).join('')}</div>
+    ${assessment.status !== 'none' ? `<div class="sleep-strip-recovery"><span class="status-pill status-${assessment.status}">${escape(assessment.label)}</span>${valid(day.spo2) ? `<span>血氧 ${valueText(day.spo2, 1)}%</span>` : ''}${valid(day.sleepTempDelta) ? `<span>温差 ${day.sleepTempDelta > 0 ? '+' : ''}${valueText(day.sleepTempDelta, 2)}°C</span>` : ''}</div>` : ''}
   </section>`;
 }
 
@@ -553,6 +703,73 @@ function insightsPanel() {
   </aside>`;
 }
 
+function activityIntensityPanel() {
+  const days = state.data.days;
+  const azmGoal = state.data.preferences.azmWeeklyGoal ?? 150;
+  const weekly = weeklyAzmProgress(days, state.selected, azmGoal);
+  const day = selectedDay();
+  const hasDayActivity = [day.distanceKm, day.totalCalories, day.activeCalories, day.azm].some(valid)
+    || Boolean(day.hrZoneSeconds && Object.keys(day.hrZoneSeconds).length);
+  if (!weekly && !hasDayActivity) return '';
+
+  const zoneMeta = [
+    ['LIGHT', '#c5d7b5', '轻度'],
+    ['MODERATE', '#8aad74', '中等'],
+    ['VIGOROUS', '#d39e68', '高强度'],
+    ['PEAK', '#bf6c55', '峰值'],
+  ];
+  const zoneEntries = zoneMeta
+    .map(([k, color, label]) => ({
+      key: k, color, label,
+      secs: day.hrZoneSeconds?.[k],
+      bounds: day.hrZoneBounds?.[k],
+    }))
+    .filter(item => valid(item.secs) && item.secs > 0);
+  const zoneTotal = zoneEntries.reduce((sum, item) => sum + item.secs, 0);
+
+  return `<section class="intensity-grid" aria-label="有氧强度与全天活动">
+    ${weekly ? `<article class="panel intensity-card">
+      <div class="panel-heading">
+        <div><h2>本周有氧活跃区间</h2><p>${dateLabel(weekly.weekStart)} – ${dateLabel(weekly.weekEnd)} · 目标 ${weekly.goal} 分钟</p></div>
+        <span class="badge ${weekly.reached ? 'badge-good' : ''}">${weekly.reached ? '本周已达标' : `${weekly.percent}%`}</span>
+      </div>
+      <div class="intensity-hero">
+        <strong>${valueText(weekly.total)}<small>分钟</small></strong>
+        <div class="azm-breakdown">
+          <span>燃脂 ${weekly.fatBurn}</span>
+          <span>有氧 ${weekly.cardio}</span>
+          <span>峰值 ${weekly.peak}</span>
+        </div>
+      </div>
+      <div class="goal-bar"><i style="width:${weekly.percent}%"></i></div>
+      <div class="azm-week-bars" aria-label="本周每日活跃区间分钟数">
+        ${(() => {
+          const max = Math.max(30, ...weekly.daily.map(d => d.azm ?? 0));
+          return weekly.daily.map(d => {
+            const h = valid(d.azm) ? Math.max(4, Math.round((d.azm / max) * 44)) : 2;
+            return `<div class="azm-bar-col ${d.date === state.selected ? 'selected' : ''}" title="${d.date}：${valid(d.azm) ? d.azm + ' 分钟' : '无记录'}"><span class="azm-bar-val">${valid(d.azm) && d.azm > 0 ? d.azm : ''}</span><i style="height:${h}px;opacity:${valid(d.azm) ? 1 : .2}"></i><em>${weekDay(d.date)}</em></div>`;
+          }).join('');
+        })()}
+      </div>
+    </article>` : ''}
+    ${hasDayActivity ? `<article class="panel intensity-card">
+      <div class="panel-heading">
+        <div><h2>${dateLabel(state.selected)} 全天活动</h2><p>包含日常步行与锻炼在内的全天汇总</p></div>
+      </div>
+      <div class="day-activity-stats">
+        <div><span>全天距离</span><strong>${valid(day.distanceKm) ? valueText(day.distanceKm, 2) : '—'}<small>km</small></strong></div>
+        <div><span>活动消耗</span><strong>${valid(day.activeCalories) ? valueText(day.activeCalories) : '—'}<small>kcal</small></strong></div>
+        <div><span>总消耗</span><strong>${valid(day.totalCalories) ? valueText(day.totalCalories) : '—'}<small>kcal</small></strong></div>
+        <div><span>中高强度</span><strong>${valid(day.activeMinutesMvpa) ? valueText(day.activeMinutesMvpa) : '—'}<small>分钟</small></strong></div>
+      </div>
+      ${zoneTotal ? `<div class="hr-zone-summary">
+        <div class="workout-zone-bar" aria-label="全天心率区间">${zoneEntries.map(z => `<i style="width:${(z.secs / zoneTotal) * 100}%;background:${z.color}" title="${z.label} ${valueText(z.secs / 60, 0)} 分钟"></i>`).join('')}</div>
+        <div class="hr-zone-legend">${zoneEntries.map(z => `<span><i style="background:${z.color}"></i>${z.label} <strong>${valueText(z.secs / 60, 0)}分</strong>${z.bounds ? `<small>${z.bounds[0]}–${z.bounds[1]}</small>` : ''}</span>`).join('')}</div>
+      </div>` : ''}
+    </article>` : ''}
+  </section>`;
+}
+
 function activityPage() {
   const periodRecords = rangeRecords(state.data.workouts);
   const types = [...new Set(periodRecords.map(record => record.type))];
@@ -566,7 +783,7 @@ function activityPage() {
   const caloriesTotal = sumPresent(records.map(record => record.calories));
   const gpsTotal = records.filter(record => record.hasGps === true || hasCachedRoute(record.id)).length;
 
-  return `<section class="panel workouts-panel">
+  return `${activityIntensityPanel()}<section class="panel workouts-panel">
     <div class="workout-totals">
       <div><span>运动次数</span><strong>${records.length}<small>次</small></strong></div>
       <div><span>运动时长</span><strong>${activeTotal === null ? '—' : valueText(activeTotal / 60, 1)}<small>分钟</small></strong></div>
@@ -631,6 +848,57 @@ function workoutTable(records) {
   }).join('')}</tbody></table></div>`;
 }
 
+function recoveryVitalsPanel(day, baselines) {
+  const hasVitals = [day.sleepTempDelta, day.respiratoryRate, day.spo2].some(valid);
+  const assessment = recoveryAssessment(day, baselines);
+  if (!hasVitals && assessment.status === 'none') return '';
+  const tempText = valid(day.sleepTempDelta) ? `${day.sleepTempDelta > 0 ? '+' : ''}${valueText(day.sleepTempDelta, 2)}` : '—';
+  const rrDiff = valid(day.respiratoryRate) && valid(baselines.respiratoryRate) ? day.respiratoryRate - baselines.respiratoryRate : null;
+  return `<section class="panel vitals-panel" aria-label="夜间生理与恢复基线">
+    <div class="panel-heading">
+      <div>
+        <h2>夜间生理与恢复基线</h2>
+        <p>${escape(assessment.summary || '基于最近 30 天个人基线对照，仅作日常参考。')}</p>
+      </div>
+      <span class="status-pill status-${assessment.status}">${escape(assessment.label)}</span>
+    </div>
+    ${hasVitals ? `<div class="vitals-grid">
+      <div class="vital-item">
+        <span>皮肤温差</span>
+        <strong>${tempText}<small>°C</small></strong>
+        <p>${valid(day.sleepTemp) && valid(day.sleepTempBaseline) ? `夜间 ${valueText(day.sleepTemp, 1)}°C · 基线 ${valueText(day.sleepTempBaseline, 1)}°C` : '相对 30 天基线'}</p>
+      </div>
+      <div class="vital-item">
+        <span>呼吸频率</span>
+        <strong>${valueText(day.respiratoryRate, 1)}<small>次/分</small></strong>
+        <p>${rrDiff !== null ? (Math.abs(rrDiff) < 0.3 ? '与平时持平' : `较平时 ${rrDiff > 0 ? '+' : ''}${valueText(rrDiff, 1)}`) : '夜间睡眠均速'}</p>
+      </div>
+      <div class="vital-item">
+        <span>夜间血氧 SpO2</span>
+        <strong>${valueText(day.spo2, 1)}<small>%</small></strong>
+        <p>${valid(day.spo2Min) && valid(day.spo2Max) ? `范围 ${valueText(day.spo2Min, 1)}% – ${valueText(day.spo2Max, 0)}%` : '夜间血氧均值'}</p>
+      </div>
+    </div>` : ''}
+    ${assessment.flags.length ? `<div class="vital-flags">${assessment.flags.map(flag => `<span class="vital-flag ${flag.tone}">${escape(flag.text)}</span>`).join('')}</div>` : ''}
+  </section>`;
+}
+
+function tagInsightsPanel() {
+  const items = tagCorrelations(state.data);
+  if (!items.length) return '';
+  return `<section class="panel tag-insights-panel" aria-label="生活标签与生理关联">
+    <div class="panel-heading">
+      <div><h2>生活标签与生理对照</h2><p>对比带标签日期与其余日期的均值差异（仅展示至少 2 天记录的标签）</p></div>
+    </div>
+    <div class="tag-insights-grid">
+      ${items.map(item => `<div class="tag-insight-item">
+        <div class="tag-insight-head"><span>${item.icon} ${escape(item.label)}</span><small>${item.count} 天</small></div>
+        <p>${escape(item.summary)}</p>
+      </div>`).join('')}
+    </div>
+  </section>`;
+}
+
 function sleepPage() {
   const day = selectedDay();
   const baselines = computeBaselines(state.data.days, state.selected, state.data.today);
@@ -643,8 +911,10 @@ function sleepPage() {
       <article class="panel recovery-stat orange"><span>${icon('heart')} 静息心率</span><strong>${valueText(day.rhr)}<small>次/分</small></strong><p>${rhrDiff !== null ? (Math.abs(rhrDiff) <= 1 ? '与平时持平' : `比平时${rhrDiff > 0 ? '高' : '低'} ${Math.abs(rhrDiff)}`) : '—'}</p></article>
       <article class="panel recovery-stat blue"><span>${icon('pulse')} 心率变异性</span><strong>${valueText(day.hrv, 1)}<small>毫秒</small></strong><p>${hrvDiff !== null ? (Math.abs(hrvDiff) <= 2 ? '与平时持平' : `比平时${hrvDiff > 0 ? '高' : '低'} ${Math.abs(hrvDiff)} ms`) : '—'}</p></article>
     </section>
+    ${recoveryVitalsPanel(day, baselines)}
     <div class="sleep-layout">${sleepPanel()}${stageDetail()}</div>
     ${trendPanel(false, ['sleep', 'rhr', 'hrv'])}
+    ${tagInsightsPanel()}
     ${sleepHistory()}
   `;
 }
@@ -673,6 +943,7 @@ function sleepPanel() {
 
 function stageDetail() {
   const sleep = mainSleep();
+  const day = selectedDay();
   const clues = sleepContextClues(state.data, state.selected);
   return `<aside class="panel stage-detail">
     <div class="panel-heading"><div><h2>这一晚与生活线索</h2></div><button class="text-button" data-note-date="${state.selected}">${icon('plus')} 补充标签</button></div>
@@ -682,6 +953,9 @@ function stageDetail() {
       <div><dt>清醒时间</dt><dd>${valueText(sleep.awake)} 分钟</dd></div>
       <div><dt>短暂清醒</dt><dd>${sleep.shortAwakenings.length} 次</dd></div>
       <div><dt>睡眠目标</dt><dd>${durationText(state.data.preferences.sleepGoal)}</dd></div>
+      ${valid(day.spo2) ? `<div><dt>夜间血氧</dt><dd>${valueText(day.spo2, 1)}%</dd></div>` : ''}
+      ${valid(day.respiratoryRate) ? `<div><dt>呼吸频率</dt><dd>${valueText(day.respiratoryRate, 1)} 次/分</dd></div>` : ''}
+      ${valid(day.sleepTempDelta) ? `<div><dt>皮肤温差</dt><dd>${day.sleepTempDelta > 0 ? '+' : ''}${valueText(day.sleepTempDelta, 2)}°C</dd></div>` : ''}
     </dl>` : '<div class="empty-state">暂无睡眠详情</div>'}
     <div class="sleep-clues">
       <h3>前后关联</h3>
@@ -705,12 +979,14 @@ function bodyPage() {
   const chartDays = periodDays().map(day => ({ date: day.date, weight: byDate.get(day.date) ?? null }));
   const info = { name: '体重', unit: 'kg', color: 'green' };
   const milestones = bodyMilestones(state.data.weights, records, state.data.preferences.weightGoal);
+  const bmi = latest ? computeBmi(latest.kg, state.data.latestHeightCm) : null;
 
   return `
-    <section class="body-summary">
+    <section class="body-summary ${bmi ? 'has-bmi' : ''}">
       <article class="panel body-stat"><span>${icon('scale')} 最新体重</span><strong>${latest ? valueText(latest.kg, 2) : '—'}<small>kg</small></strong><p>${latest ? `${dateLabel(latest.date)} ${clock(latest.at)}` : '还没有体重记录'}</p></article>
       <article class="panel body-stat"><span>${icon('chart')} 近 ${state.range} 天变化</span><strong>${change === null ? '—' : (change > 0 ? '+' : '') + valueText(change, 2)}<small>kg</small></strong><p>${first && last && first.id !== last.id ? `${dateLabel(first.date)} → ${dateLabel(last.date)}` : '需要至少两次称重'}</p></article>
       <article class="panel body-stat"><span>${icon('note')} 记录次数</span><strong>${records.length}<small>次</small></strong><p>${new Set(records.map(record => record.date)).size} 天有称重</p></article>
+      ${bmi ? `<article class="panel body-stat"><span>${icon('info')} 当前 BMI</span><strong>${valueText(bmi.bmi, 1)}<small>${bmi.category}</small></strong><p>按身高 ${valueText(state.data.latestHeightCm, 1)} cm 估算</p></article>` : ''}
     </section>
     <div class="body-layout">
       <section class="panel body-trend">
@@ -737,12 +1013,146 @@ function bodyPage() {
   `;
 }
 
+function overviewQuickDays() {
+  const latest = state.data.days.at(-1)?.date ?? state.data.today;
+  const byDate = new Map(state.data.days.map(day => [day.date, day]));
+  const latestWindowStart = shiftDate(latest, -6);
+  let start = latestWindowStart;
+  if (state.selected < latestWindowStart) {
+    start = shiftDate(state.selected, -3);
+  } else if (state.selected > latest) {
+    start = shiftDate(state.selected, -6);
+  }
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = shiftDate(start, i);
+    return byDate.get(date) ?? { date };
+  });
+}
+
+function annualHeatmapPanel() {
+  const grid = buildHeatmapGrid(state.data, state.heatmapMetric, state.heatmapScope);
+  const years = availableHeatmapYears(state.data);
+  const { info } = grid;
+  const cellSize = 11, gap = 2.5, step = cellSize + gap;
+  const leftPad = 22, topPad = 18;
+  const width = leftPad + grid.weeks.length * step + 4;
+  const height = topPad + 7 * step + 2;
+
+  const latest = state.data.days.at(-1)?.date ?? state.data.today;
+  const isPastDay = state.selected !== latest;
+  const quickDays = overviewQuickDays();
+  const selectedCell = grid.weeks.flat().find(cell => cell.inRange && cell.date === state.selected);
+  const selectedReading = `${state.selected} 周${weekDay(state.selected)} · ${selectedCell?.value !== null && selectedCell?.value !== undefined ? info.formatValue(selectedCell.value) : '无记录'}`;
+
+  const monthTexts = grid.months.map(m =>
+    `<text x="${leftPad + m.weekIndex * step}" y="12" class="heatmap-axis">${m.label}</text>`
+  ).join('');
+  const dayTexts = [[0, '一'], [2, '三'], [4, '五']].map(([row, label]) =>
+    `<text x="${leftPad - 7}" y="${topPad + row * step + cellSize - 2}" text-anchor="end" class="heatmap-axis">${label}</text>`
+  ).join('');
+  const cells = grid.weeks.map((week, col) =>
+    week.map((cell, row) => {
+      if (!cell.inRange) return '';
+      const fill = info.palette[cell.level] ?? info.palette[0];
+      const reading = `${cell.date} 周${weekDay(cell.date)} · ${cell.value !== null ? info.formatValue(cell.value) : '无记录'}`;
+      const cls = `heatmap-cell${cell.date === state.selected ? ' selected' : ''}${cell.isToday ? ' today' : ''}`;
+      return `<rect class="${cls}" x="${leftPad + col * step}" y="${topPad + row * step}" width="${cellSize}" height="${cellSize}" rx="2.5" fill="${fill}" data-heatmap-date="${cell.date}" data-heatmap-reading="${escape(reading)}" data-level="${cell.level}" tabindex="0" role="button" aria-label="${escape(reading)}"><title>${escape(reading)}</title></rect>`;
+    }).join('')
+  ).join('');
+
+  const { stats } = grid;
+  const isAvgHero = grid.metric === 'sleep';
+  const heroTotal = info.formatTotal(stats.total);
+  const heroVal = isAvgHero
+    ? (valid(stats.average) ? valueText(stats.average / 60, 1) : '—')
+    : heroTotal.number;
+  const heroUnit = isAvgHero ? '小时' : heroTotal.unit;
+
+  return `<section class="panel heatmap-panel ${info.color}" aria-label="年度热力图">
+    <div class="heatmap-top">
+      <div class="heatmap-tabs" role="group" aria-label="热力图指标">
+        ${HEATMAP_METRIC_KEYS.map(key => {
+          const item = HEATMAP_METRICS[key];
+          const active = grid.metric === key;
+          return `<button type="button" data-heatmap-metric="${key}" class="${active ? 'selected' : ''}" aria-pressed="${active}">${item.shortName}</button>`;
+        }).join('')}
+      </div>
+      <div class="heatmap-controls">
+        <select class="heatmap-scope-select" data-heatmap-scope aria-label="热力图年份">
+          <option value="rolling" ${grid.scope === 'rolling' ? 'selected' : ''}>近一年</option>
+          ${years.map(year => `<option value="${year}" ${grid.scope === String(year) ? 'selected' : ''}>${year} 年</option>`).join('')}
+        </select>
+        <button type="button" class="text-button heatmap-share-btn" data-share-heatmap aria-label="分享热力图">${icon('share')} 分享</button>
+      </div>
+    </div>
+    <div class="heatmap-body">
+      <div class="heatmap-scroll">
+        <svg class="heatmap-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escape(grid.scopeLabel)}${escape(info.name)}年度热力图">
+          ${monthTexts}${dayTexts}${cells}
+        </svg>
+      </div>
+      <aside class="heatmap-aside" aria-label="年度统计摘要">
+        <div class="heatmap-aside-hero">
+          <span>${escape(grid.scopeLabel)} · ${isAvgHero ? '日均' : info.totalLabel}</span>
+          <strong>${escape(heroVal)}<small>${escape(heroUnit)}</small></strong>
+        </div>
+        <div class="heatmap-aside-grid">
+          <div><span>日均</span><strong>${valid(stats.average) ? escape(info.formatAvg(stats.average)) : '—'}</strong></div>
+          <div><span>记录天数</span><strong>${stats.recordedDays} 天</strong></div>
+          <div><span>最长连续</span><strong>${stats.longestStreak} 天</strong></div>
+          <div><span>单日最高</span><strong title="${escape(stats.maxDayLabel)}">${stats.maxDay ? escape(info.formatValue(stats.maxDay.value)) : '—'}</strong></div>
+        </div>
+      </aside>
+    </div>
+    <div class="heatmap-footer">
+      <output class="heatmap-reading" data-default-reading="${escape(selectedReading)}" aria-live="polite">${escape(selectedReading)}</output>
+      <div class="heatmap-legend" aria-label="颜色深浅图例">
+        <span>低</span>
+        ${info.palette.map((color, idx) => `<i style="background:${color}" title="等级 ${idx}"></i>`).join('')}
+        <span>高</span>
+      </div>
+    </div>
+    <div class="heatmap-day-strip">
+      <div class="day-strip" aria-label="选择日期">
+        ${quickDays.map(day => `<button data-date="${day.date}" class="day-pill ${state.selected === day.date ? 'selected' : ''}"><span>${weekDay(day.date)}</span><strong>${Number(day.date.slice(-2))}</strong><i class="${valid(day.steps) || valid(day.sleep) ? 'has-data' : ''}"></i>${state.selected === day.date && day.date === state.data.today ? '<em>今天</em>' : ''}</button>`).join('')}
+        ${isPastDay ? `<button type="button" class="text-button date-reset" id="latest-day">回到最新 ${icon('arrow')}</button>` : ''}
+      </div>
+    </div>
+  </section>`;
+}
+
+function bindHeatmap(panel) {
+  const readout = panel.querySelector('.heatmap-reading');
+  const defaultText = readout?.dataset.defaultReading ?? '';
+  const show = cell => {
+    if (readout && cell?.dataset.heatmapReading) readout.textContent = cell.dataset.heatmapReading;
+  };
+  panel.querySelectorAll('[data-heatmap-date]').forEach(cell => {
+    cell.addEventListener('pointerenter', () => show(cell));
+    cell.addEventListener('focus', () => show(cell));
+    cell.addEventListener('click', () => {
+      state.selected = cell.dataset.heatmapDate;
+      render();
+    });
+    cell.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        state.selected = cell.dataset.heatmapDate;
+        render();
+      }
+    });
+  });
+  panel.querySelector('.heatmap-svg')?.addEventListener('pointerleave', () => {
+    if (readout) readout.textContent = defaultText;
+  });
+}
+
 function collapsibleDailyTable() {
   const rows = periodDays().filter(day => state.data.days.some(item => item.date === day.date)).reverse();
   if (!rows.length) return '';
   return `<details class="panel daily-details">
     <summary><span>每日完整数据（${rows.length} 天）</span><small>展开查看</small></summary>
-    <div class="table-scroll"><table><thead><tr><th>日期</th><th>步数</th><th>主睡眠</th><th>静息心率</th><th>HRV</th><th>日均心率</th></tr></thead><tbody>${rows.map(day => `<tr data-date="${day.date}" class="${state.selected === day.date ? 'selected-row' : ''}"><td><button class="table-date" data-date="${day.date}">${dateLabel(day.date)}${day.date === state.data.today ? '<span class="table-today">今天</span>' : ''}</button></td><td>${valueText(day.steps)} <small>步</small></td><td>${durationText(day.sleep)}</td><td>${valueText(day.rhr)} <small>次/分</small></td><td>${valueText(day.hrv, 1)} <small>毫秒</small></td><td>${valueText(day.heartRateAvg, 1)} <small>次/分</small></td></tr>`).join('')}</tbody></table></div>
+    <div class="table-scroll"><table><thead><tr><th>日期</th><th>步数</th><th>全天距离</th><th>活跃区间</th><th>总消耗</th><th>主睡眠</th><th>静息心率</th><th>HRV</th><th>皮肤温差</th><th>呼吸率</th><th>血氧</th></tr></thead><tbody>${rows.map(day => `<tr data-date="${day.date}" class="${state.selected === day.date ? 'selected-row' : ''}"><td><button class="table-date" data-date="${day.date}">${dateLabel(day.date)}${day.date === state.data.today ? '<span class="table-today">今天</span>' : ''}</button></td><td>${valueText(day.steps)} <small>步</small></td><td>${valueText(day.distanceKm, 2)} <small>km</small></td><td>${valueText(day.azm)} <small>分</small></td><td>${valueText(day.totalCalories)} <small>kcal</small></td><td>${durationText(day.sleep)}</td><td>${valueText(day.rhr)} <small>次/分</small></td><td>${valueText(day.hrv, 1)} <small>ms</small></td><td>${valid(day.sleepTempDelta) ? `${day.sleepTempDelta > 0 ? '+' : ''}${valueText(day.sleepTempDelta, 2)}°C` : '—'}</td><td>${valueText(day.respiratoryRate, 1)}</td><td>${valid(day.spo2) ? `${valueText(day.spo2, 1)}%` : '—'}</td></tr>`).join('')}</tbody></table></div>
   </details>`;
 }
 
@@ -775,6 +1185,19 @@ function openWorkout(id) {
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   dialog.showModal();
 
+  const isSwim = record.type === 'SWIMMING' || state.swims.has(id) || state.data.cachedSwimIds.includes(id);
+  if (isSwim) {
+    const swimSection = document.createElement('section');
+    swimSection.className = 'gps-section swim-section'; swimSection.id = 'swim-lengths';
+    dialog.querySelector('.workout-detail-metrics').after(swimSection);
+    const cachedSwim = state.swims.get(id);
+    if (cachedSwim && cachedSwim.workoutUpdatedAt === record.updatedAt) {
+      renderSwim(record, cachedSwim);
+    } else {
+      fetchSwim(record);
+    }
+  }
+
   const hasRoute = record.hasGps === true || hasCachedRoute(id);
   if (!hasRoute) return;
 
@@ -788,6 +1211,55 @@ function openWorkout(id) {
   } else {
     fetchRoute(record);
   }
+}
+
+const STROKE_NAMES = {
+  FREESTYLE: '自由泳', BACKSTROKE: '仰泳', BREASTSTROKE: '蛙泳', BUTTERFLY: '蝶泳',
+  MIXED: '混合泳', KICKBOARD: '打腿板', UNKNOWN: '未识别',
+};
+
+async function fetchSwim(record, refresh = false) {
+  const section = $('#swim-lengths');
+  if (!section) return;
+  section.innerHTML = `<div class="gps-heading"><h3>游泳逐趟详情</h3></div><div class="gps-placeholder"><span class="loading-mark"></span><p>正在读取逐趟游泳记录…</p></div>`;
+  try {
+    const swim = await api(`/api/workouts/${record.id}/swim`, { method: 'POST', body: JSON.stringify({ refresh }) });
+    state.swims.set(record.id, swim);
+    if (swim.lengthCount > 0 && !state.data.cachedSwimIds.includes(record.id)) state.data.cachedSwimIds.push(record.id);
+    if ($('#workout-dialog').open && $('#workout-dialog').dataset.workoutId === record.id) renderSwim(record, swim);
+  } catch (error) {
+    if (!$('#workout-dialog').open || $('#workout-dialog').dataset.workoutId !== record.id) return;
+    section.innerHTML = `<div class="gps-heading"><h3>游泳逐趟详情</h3></div><div class="gps-placeholder"><p>${escape(error.message)}</p><button class="button secondary" id="swim-retry">重试</button></div>`;
+    $('#swim-retry').onclick = () => fetchSwim(record, true);
+  }
+}
+
+function renderSwim(record, swim) {
+  const section = $('#swim-lengths');
+  if (!section) return;
+  if (!swim.lengthCount) {
+    section.innerHTML = `<div class="gps-heading"><h3>游泳逐趟详情</h3><button class="text-button" id="refresh-swim">${icon('refresh')} 更新</button></div><div class="gps-placeholder"><p>这次游泳暂未记录逐趟明细。</p></div>`;
+    $('#refresh-swim').onclick = () => fetchSwim(record, true);
+    return;
+  }
+  const strokeSummary = Object.entries(swim.strokeTypes ?? {})
+    .map(([type, count]) => `${STROKE_NAMES[type] ?? type} ${count} 趟`)
+    .join(' · ');
+  const maxSec = Math.max(10, ...swim.lengths.map(item => item.seconds));
+  section.innerHTML = `<div class="gps-heading"><h3>游泳逐趟详情</h3><button class="text-button" id="refresh-swim">${icon('refresh')} 更新</button></div>
+    <div class="swim-summary-grid">
+      <div><span>总趟数</span><strong>${swim.lengthCount}<small>趟</small></strong></div>
+      <div><span>平均单趟</span><strong>${valueText(swim.avgSecondsPerLength, 1)}<small>秒</small></strong></div>
+      <div><span>总划水</span><strong>${valid(swim.totalStrokes) ? valueText(swim.totalStrokes) : '—'}<small>次</small></strong></div>
+      <div><span>均划水/趟</span><strong>${valid(swim.avgStrokesPerLength) ? valueText(swim.avgStrokesPerLength, 1) : '—'}<small>次</small></strong></div>
+    </div>
+    ${strokeSummary ? `<p class="swim-stroke-summary">泳姿分布：${escape(strokeSummary)}</p>` : ''}
+    <div class="swim-bars" aria-label="逐趟耗时">${swim.lengths.map(item => {
+      const h = Math.max(8, Math.round((item.seconds / maxSec) * 56));
+      const tip = `第 ${item.index} 趟 · ${valueText(item.seconds, 1)} 秒${valid(item.strokeCount) ? ` · ${item.strokeCount} 次划水` : ''}${item.strokeType ? ` · ${STROKE_NAMES[item.strokeType] ?? item.strokeType}` : ''}`;
+      return `<i style="height:${h}px" title="${escape(tip)}"></i>`;
+    }).join('')}</div>`;
+  $('#refresh-swim').onclick = () => fetchSwim(record, true);
 }
 
 const routeTime = instant => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Singapore', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(instant));
@@ -906,6 +1378,7 @@ function openSettings() {
       <label class="form-label">每日步数目标<input name="stepsGoal" type="number" min="1000" max="100000" step="100" required value="${preferences.stepsGoal}"></label>
       <label class="form-label">主睡眠目标（小时）<input name="sleepGoal" type="number" min="3" max="12" step="0.25" required value="${preferences.sleepGoal / 60}"></label>
       <label class="form-label">目标体重（kg，选填）<input name="weightGoal" type="number" min="25" max="300" step="0.1" placeholder="不设定可留空" value="${preferences.weightGoal ?? ''}"></label>
+      <label class="form-label">每周活跃区间目标（分钟）<input name="azmWeeklyGoal" type="number" min="10" max="2000" step="10" required value="${preferences.azmWeeklyGoal ?? 150}"></label>
     </div>
     <fieldset><legend>首页显示指标</legend><div class="metric-choices">${Object.entries(metricInfo).map(([key, info]) => `<label><input type="checkbox" name="metrics" value="${key}" ${preferences.visibleMetrics.includes(key) ? 'checked' : ''}>${icon(info.icon)}${info.name}</label>`).join('')}</div></fieldset>
     <fieldset><legend>运动地图配色</legend><div class="tone-choices">${mapTones.map(([id, label]) => `<label><input type="radio" name="mapTone" value="${id}" ${state.mapTone === id ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div></fieldset>
@@ -934,6 +1407,7 @@ function openSettings() {
           stepsGoal: Number(form.get('stepsGoal')),
           sleepGoal: Math.round(Number(form.get('sleepGoal')) * 60),
           weightGoal: rawWeight ? Number(rawWeight) : null,
+          azmWeeklyGoal: Number(form.get('azmWeeklyGoal') || 150),
           visibleMetrics: form.getAll('metrics'),
         }),
       });
@@ -1010,6 +1484,10 @@ function bind() {
   $('.brand').onclick = event => { event.preventDefault(); navigate('overview'); };
   document.querySelectorAll('[data-date]').forEach(button => button.onclick = () => { state.selected = button.dataset.date; render(); });
   document.querySelectorAll('.trend-chart').forEach(bindTrendChart);
+  document.querySelectorAll('.heatmap-panel').forEach(bindHeatmap);
+  document.querySelectorAll('[data-heatmap-metric]').forEach(button => button.onclick = () => { state.heatmapMetric = button.dataset.heatmapMetric; render(); });
+  document.querySelectorAll('[data-heatmap-scope]').forEach(select => select.onchange = event => { state.heatmapScope = event.target.value; render(); });
+  document.querySelectorAll('[data-share-heatmap]').forEach(button => button.onclick = () => openHeatmapShare(state.data, state.heatmapMetric, state.heatmapScope));
   document.querySelectorAll('[data-metric]').forEach(button => button.onclick = () => { state.metric = button.dataset.metric; render(); });
   document.querySelectorAll('[data-chart]').forEach(button => button.onclick = () => { state.metric = button.dataset.chart; render(); });
   document.querySelectorAll('[data-range]').forEach(button => button.onclick = () => {
@@ -1035,6 +1513,8 @@ function bind() {
     render();
   });
   document.querySelectorAll('[data-workout]').forEach(button => button.onclick = () => openWorkout(button.dataset.workout));
+  document.querySelectorAll('[data-load-intraday]').forEach(button => button.onclick = () => fetchIntraday(button.dataset.loadIntraday, false));
+  document.querySelectorAll('[data-refresh-intraday]').forEach(button => button.onclick = () => fetchIntraday(button.dataset.refreshIntraday, true));
 
   // Zero-friction inline tags & 1-line note
   document.querySelectorAll('[data-quick-tag]').forEach(button => button.onclick = async () => {
@@ -1104,6 +1584,52 @@ function syncViewFromHash() {
   else if (['overview', 'activity', 'body', 'sleep'].includes(hash)) state.view = hash;
   else state.view = 'overview';
 }
+function detectDesktopPlatform() {
+  if (window.__PH_PLATFORM__ === 'windows' || window.__PH_PLATFORM__ === 'macos') return window.__PH_PLATFORM__;
+  if (!window.__TAURI__) return null;
+  const ua = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`;
+  if (/mac/i.test(ua)) return 'macos';
+  if (/win/i.test(ua)) return 'windows';
+  return null;
+}
+
+function initDesktopTitlebar() {
+  const bar = $('#titlebar');
+  const platform = detectDesktopPlatform();
+  if (!bar || !platform) return;
+  document.documentElement.dataset.desktopOs = platform;
+  bar.hidden = false;
+  bar.innerHTML = platform === 'windows'
+    ? `<div class="titlebar-drag" data-tauri-drag-region></div><div class="titlebar-controls" role="group" aria-label="窗口控制"><button type="button" class="titlebar-btn" data-window-action="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button><button type="button" class="titlebar-btn" data-window-action="maximize" aria-label="最大化" title="最大化"><svg class="icon-maximize" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><svg class="icon-restore" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 3.5V2.5a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V7a1 1 0 0 1-1 1h-1M2.5 4.5h5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/></svg></button><button type="button" class="titlebar-btn titlebar-close" data-window-action="close" aria-label="关闭" title="关闭"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>`
+    : '<div class="titlebar-drag" data-tauri-drag-region></div>';
+
+  const syncScroll = () => bar.classList.toggle('is-scrolled', window.scrollY > 8);
+  syncScroll();
+  window.addEventListener('scroll', syncScroll, { passive: true });
+  window.addEventListener('blur', () => bar.classList.add('is-inactive'));
+  window.addEventListener('focus', () => bar.classList.remove('is-inactive'));
+
+  const tauriWin = window.__TAURI__?.window?.getCurrentWindow?.();
+  if (platform === 'windows' && tauriWin) {
+    const maxBtn = bar.querySelector('[data-window-action="maximize"]');
+    const syncMaximized = async () => {
+      try {
+        const maximized = await tauriWin.isMaximized();
+        maxBtn.dataset.maximized = maximized ? 'true' : 'false';
+        const label = maximized ? '向下还原' : '最大化';
+        maxBtn.setAttribute('aria-label', label);
+        maxBtn.setAttribute('title', label);
+      } catch {}
+    };
+    bar.querySelector('[data-window-action="minimize"]').onclick = () => tauriWin.minimize();
+    maxBtn.onclick = async () => { await tauriWin.toggleMaximize(); await syncMaximized(); };
+    bar.querySelector('[data-window-action="close"]').onclick = () => tauriWin.close();
+    void syncMaximized();
+    tauriWin.onResized?.(() => { void syncMaximized(); });
+  }
+}
+
+initDesktopTitlebar();
 syncViewFromHash();
 window.addEventListener('hashchange', () => {
   if (!state.data) return;

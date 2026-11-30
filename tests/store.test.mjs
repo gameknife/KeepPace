@@ -131,3 +131,60 @@ test('preferences and notes persist; unrecognized preference keys are not stored
   assert.throws(() => reopened.savePreferences({ stepsGoal: 8000, sleepGoal: 450, visibleMetrics: [] }));
   assert.throws(() => reopened.savePreferences({ stepsGoal: 8000, sleepGoal: 450, weightGoal: 10, visibleMetrics: ['steps'] }));
 });
+
+test('Phase 1-3 data types normalize and cache intraday & swim details cleanly', async t => {
+  const { normalizeIntraday, normalizeSwimLengths } = await import('../public/health-model.js');
+  const root = mkdtempSync(path.join(tmpdir(), 'personal-health-phase123-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'data', 'p123');
+  mkdirSync(dir, { recursive: true });
+  const docs = {
+    'daily-sleep-temperature-derivations': { dataPoints: [{ dailySleepTemperatureDerivations: { date: { year: 2026, month: 11, day: 28 }, nightlyTemperatureCelsius: 33.4, baselineTemperatureCelsius: 32.9, relativeNightlyStddev30dCelsius: 0.4 } }] },
+    'daily-respiratory-rate': { dataPoints: [{ dailyRespiratoryRate: { date: { year: 2026, month: 11, day: 28 }, breathsPerMinute: 12.6 } }] },
+    'daily-oxygen-saturation': { dataPoints: [{ dailyOxygenSaturation: { date: { year: 2026, month: 11, day: 28 }, averagePercentage: 96.4, lowerBoundPercentage: 93.1, upperBoundPercentage: 100 } }] },
+    'active-zone-minutes': { rollupDataPoints: [{ civilStartTime: { date: { year: 2026, month: 11, day: 28 } }, activeZoneMinutes: { sumInFatBurnHeartZone: '12', sumInCardioHeartZone: '8', sumInPeakHeartZone: '2' } }] },
+    'active-energy-burned': { rollupDataPoints: [{ civilStartTime: { date: { year: 2026, month: 11, day: 28 } }, activeEnergyBurned: { kcalSum: 482.6 } }] },
+    'total-calories': { rollupDataPoints: [{ civilStartTime: { date: { year: 2026, month: 11, day: 28 } }, totalCalories: { kcalSum: 2510.2 } }] },
+    'distance': { rollupDataPoints: [{ civilStartTime: { date: { year: 2026, month: 11, day: 28 } }, distance: { millimetersSum: '6420000' } }] },
+    'height': { dataPoints: [{ name: 'h1', height: { heightMillimeters: '1770', sampleTime: { physicalTime: '2026-07-19T06:56:34Z' } } }] },
+  };
+  for (const [k, v] of Object.entries(docs)) writeFileSync(path.join(dir, `${k}.json`), JSON.stringify(v));
+  writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    fetched_at: '2026-11-29T01:00:00Z', from: '2026-11-28', to_inclusive: '2026-11-28',
+    results: Object.keys(docs).map(type => ({ type, has_more: false })),
+  }));
+  const store = new HealthStore(root, ':memory:'); t.after(() => store.close());
+  store.importExports();
+  const dash = store.dashboard();
+  assert.equal(dash.latestHeightCm, 177);
+  const day = dash.days.find(d => d.date === '2026-11-28');
+  assert.equal(day.sleepTempDelta, 0.5);
+  assert.equal(day.respiratoryRate, 12.6);
+  assert.equal(day.spo2, 96.4);
+  assert.equal(day.azm, 22);
+  assert.equal(day.activeCalories, 483);
+  assert.equal(day.totalCalories, 2510);
+  assert.equal(day.distanceKm, 6.42);
+
+  const intra = normalizeIntraday(
+    '2026-11-28',
+    { rollupDataPoints: [{ startTime: '2026-11-28T01:00:00Z', steps: { countSum: '1200' } }] },
+    { rollupDataPoints: [{ startTime: '2026-11-28T01:00:00Z', heartRate: { beatsPerMinuteAvg: 72.4, beatsPerMinuteMin: 61, beatsPerMinuteMax: 92 } }] },
+    { dataPoints: [{ sedentaryPeriod: { interval: { startTime: '2026-11-28T06:00:00Z', endTime: '2026-11-28T06:45:00Z' } } }] },
+  );
+  store.saveIntraday('2026-11-28', intra);
+  assert.equal(store.intraday('2026-11-28').hours[9].steps, 1200);
+  assert.equal(store.intraday('2026-11-28').longestSedentaryMinutes, 45);
+
+  const swim = normalizeSwimLengths(
+    { id: 'w1', start: '2026-11-19T00:20:00Z', end: '2026-11-19T00:30:00Z', updatedAt: 'u1' },
+    { dataPoints: [
+      { swimLengthsData: { interval: { startTime: '2026-11-19T00:24:47Z', endTime: '2026-11-19T00:25:02Z' }, strokeCount: '5' } },
+      { swimLengthsData: { interval: { startTime: '2026-11-19T00:26:00Z', endTime: '2026-11-19T00:26:14Z' }, strokeCount: '5' } },
+    ] },
+  );
+  store.saveSwim('w1', swim);
+  assert.equal(store.swim('w1').lengthCount, 2);
+  assert.equal(store.swim('w1').totalStrokes, 10);
+  assert.deepEqual(store.dashboard().cachedSwimIds, ['w1']);
+});

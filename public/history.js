@@ -9,7 +9,18 @@ const queries = [
   { type: 'heart-rate', operation: 'daily-rollup', maxDays: 14 },
   { type: 'daily-resting-heart-rate', operation: 'list', maxDays: 90 },
   { type: 'daily-heart-rate-variability', operation: 'list', maxDays: 90 },
+  { type: 'daily-sleep-temperature-derivations', operation: 'list', maxDays: 90 },
+  { type: 'daily-respiratory-rate', operation: 'list', maxDays: 90 },
+  { type: 'daily-oxygen-saturation', operation: 'list', maxDays: 90 },
+  { type: 'active-zone-minutes', operation: 'daily-rollup', maxDays: 90 },
+  { type: 'active-minutes', operation: 'daily-rollup', maxDays: 14 },
+  { type: 'time-in-heart-rate-zone', operation: 'daily-rollup', maxDays: 90 },
+  { type: 'daily-heart-rate-zones', operation: 'reconcile', maxDays: 90 },
+  { type: 'active-energy-burned', operation: 'daily-rollup', maxDays: 90 },
+  { type: 'total-calories', operation: 'daily-rollup', maxDays: 14 },
+  { type: 'distance', operation: 'daily-rollup', maxDays: 90 },
   { type: 'weight', operation: 'list', maxDays: 90 },
+  { type: 'height', operation: 'list', maxDays: 90 },
   // Large exercise ranges can return server errors; shorter windows also keep
   // individual pagination chains small while covering the requested range.
   { type: 'exercise', operation: 'list', maxDays: 7 },
@@ -92,7 +103,7 @@ export async function collectHistory(plan, request, save, { onProgress = () => {
   const results = [];
   for (const query of plan.queries) {
     if (!query.ranges.length) continue;
-    const field = query.operation === 'list' ? 'dataPoints' : 'rollupDataPoints';
+    const field = query.operation === 'daily-rollup' ? 'rollupDataPoints' : 'dataPoints';
     const points = [], requests = [];
     for (const [index, range] of query.ranges.entries()) {
       const seenTokens = new Set();

@@ -77,7 +77,15 @@ pub fn run() {
             let window =
                 tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
             #[cfg(windows)]
-            let window = window.data_directory(root.join(".private/webview"));
+            let window = window
+                .data_directory(root.join(".private/webview"))
+                .decorations(false)
+                .initialization_script("window.__PH_PLATFORM__ = 'windows';");
+            #[cfg(target_os = "macos")]
+            let window = window
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .initialization_script("window.__PH_PLATFORM__ = 'macos';");
             window.build()?;
             Ok(())
         })

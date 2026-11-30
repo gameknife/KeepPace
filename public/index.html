@@ -23,6 +23,7 @@
       </filter>
     </defs>
   </svg>
+  <header id="titlebar" class="titlebar" hidden></header>
   <div id="app"><div class="initial-loading"><span class="loading-mark"></span><p>正在打开 PersonalHealth…</p></div></div>
   <dialog id="settings-dialog" aria-labelledby="settings-title"></dialog>
   <dialog id="share-dialog" aria-labelledby="share-title">
@@ -49,6 +50,20 @@
       <canvas width="1080" height="1350" role="img" aria-label="路线手记预览"></canvas>
       <p class="share-location" aria-live="polite" data-location></p>
       <div class="dialog-actions"><button class="button secondary" type="button" data-folder hidden>打开所在文件夹</button><button class="button primary" type="submit" data-save>保存 PNG 图片</button></div>
+    </form>
+  </dialog>
+  <dialog id="heatmap-share-dialog" aria-labelledby="heatmap-share-title">
+    <form>
+      <div class="dialog-heading"><h2 id="heatmap-share-title">分享年度热力图</h2><button type="button" class="icon-button" data-close aria-label="关闭热力图分享">×</button></div>
+      <div class="share-fields heatmap-share-fields">
+        <label>指标<select name="metric"></select></label>
+        <label>时间范围<select name="scope"></select></label>
+        <label class="share-caption">写一句感想（选填）<input name="caption" maxlength="36" placeholder="比如：把坚持写进每一天"></label>
+      </div>
+      <canvas width="1600" height="1000" role="img" aria-label="年度热力图海报预览"></canvas>
+      <p class="share-empty" role="status" hidden></p>
+      <p class="share-location" aria-live="polite" data-location></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-folder hidden>打开所在文件夹</button><button class="button secondary" type="button" data-copy>复制图片</button><button class="button primary" type="submit" data-save>保存 PNG 图片</button></div>
     </form>
   </dialog>
   <dialog id="range-dialog" aria-labelledby="range-title"></dialog>

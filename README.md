@@ -93,10 +93,9 @@ Google Cloud 项目启用 Google Health API 后，配置 External / Testing 的 
 
 如果下载的 EXE 没有内置客户端，请在 EXE 所在目录下创建 `.private/ghealth/`，将下载的 Desktop app 客户端 JSON 保存为其中的 `client_secret.json`，然后点击「连接 Google Health」或「重新连接」。这是一次性配置，令牌过期后可以直接重新授权。
 
-GPS 为额外的只读能力：需要在 Google Cloud 的 Data Access 中添加
-`https://www.googleapis.com/auth/googlehealth.location.readonly`，再由用户在 Google 授权页确认。
-GPS 导出同时需要 activity_and_fitness.readonly 和 location.readonly。
-已授权的位置 scope 会在重新连接时保留；缺少该权限不会阻止查看锻炼摘要。
+首次连接和重新连接时都会一并申请运动 GPS 只读权限。请在 Google Cloud 的 Data Access 中添加
+`https://www.googleapis.com/auth/googlehealth.location.readonly`，并在 Google 授权页确认。
+GPS 导出同时需要 `activity_and_fitness.readonly` 和 `location.readonly`。跳过位置权限仍可同步基础健康数据并查看锻炼摘要。
 官方接口：https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/exportExerciseTcx
 
 桌面版直接在应用中连接和续期。以下命令供原有命令行模式使用。

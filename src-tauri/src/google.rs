@@ -11,8 +11,17 @@ use std::{
 };
 
 const RECONNECT: &str = "Google 授权已失效，请重新连接。";
-const PREFIX: &str = "https://www.googleapis.com/auth/googlehealth.";
 const BUNDLED_CLIENT: Option<&str> = option_env!("PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON");
+#[cfg(desktop)]
+const LOCATION_SCOPE: &str = "https://www.googleapis.com/auth/googlehealth.location.readonly";
+#[cfg(desktop)]
+const LOGIN_SCOPES: [&str; 4] = [
+    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+    "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+    "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
+    LOCATION_SCOPE,
+];
+
 pub struct Google {
     dir: PathBuf,
     http: Client,
@@ -109,13 +118,29 @@ impl Google {
         // Only these read operations can use the locally held bearer token.
         let allowed = match resource.split('/').collect::<Vec<_>>().as_slice() {
             ["identity"] => body.is_none(),
-            ["dataTypes", "steps" | "heart-rate", "dataPoints:dailyRollUp"] => body.is_some(),
+            ["dataTypes", "steps"
+            | "heart-rate"
+            | "active-zone-minutes"
+            | "active-minutes"
+            | "time-in-heart-rate-zone"
+            | "active-energy-burned"
+            | "total-calories"
+            | "distance", "dataPoints:dailyRollUp"] => body.is_some(),
+            ["dataTypes", "steps" | "heart-rate", "dataPoints:rollUp"] => body.is_some(),
             ["dataTypes", "sleep"
             | "weight"
+            | "height"
             | "exercise"
             | "daily-resting-heart-rate"
-            | "daily-heart-rate-variability", "dataPoints"]
-            | ["dataTypes", "exercise", "dataPoints:reconcile"] => body.is_none(),
+            | "daily-heart-rate-variability"
+            | "daily-sleep-temperature-derivations"
+            | "daily-respiratory-rate"
+            | "daily-oxygen-saturation"
+            | "sedentary-period"
+            | "swim-lengths-data", "dataPoints"]
+            | ["dataTypes", "exercise" | "daily-heart-rate-zones", "dataPoints:reconcile"] => {
+                body.is_none()
+            }
             ["dataTypes", "exercise", "dataPoints", id] => {
                 let id = id.strip_suffix(":exportExerciseTcx").unwrap_or(id);
                 body.is_none() && !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit())
@@ -169,7 +194,7 @@ impl Google {
     }
 
     #[cfg(desktop)]
-    pub fn login(&self, gps: bool) -> Result<()> {
+    pub fn login(&self, require_gps: bool) -> Result<()> {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
         use sha2::{Digest, Sha256};
         use url::Url;
@@ -177,23 +202,6 @@ impl Google {
         lock.try_lock()
             .map_err(|_| anyhow!("已有连接正在进行，请稍后重试。"))?;
         let config = client_config(&self.dir, BUNDLED_CLIENT)?;
-        let stored = read_json(&self.dir.join("credentials.json")).unwrap_or_default();
-        let mut scopes: Vec<_> = [
-            "activity_and_fitness.readonly",
-            "health_metrics_and_measurements.readonly",
-            "sleep.readonly",
-        ]
-        .iter()
-        .map(|s| format!("{PREFIX}{s}"))
-        .collect();
-        let location = format!("{PREFIX}location.readonly");
-        if gps
-            || stored["scopes"]
-                .as_array()
-                .is_some_and(|s| s.contains(&json!(location)))
-        {
-            scopes.push(location);
-        }
 
         let server = tiny_http::Server::http(("127.0.0.1", 0))
             .map_err(|_| anyhow!("无法打开本机授权回调端口。"))?;
@@ -213,7 +221,7 @@ impl Google {
             ),
             ("response_type", "code"),
             ("redirect_uri", &redirect),
-            ("scope", &scopes.join(" ")),
+            ("scope", &LOGIN_SCOPES.join(" ")),
             ("state", &state),
             ("code_challenge_method", "S256"),
             (
@@ -233,16 +241,29 @@ impl Google {
                 ("redirect_uri", &redirect),
                 ("code_verifier", &verifier),
             ],
-            &json!({"scopes": scopes}),
+            &json!({"scopes": LOGIN_SCOPES}),
         )?;
-        ensure!(
-            scopes.iter().all(|s| result["scopes"]
-                .as_array()
-                .is_some_and(|a| a.contains(&json!(s)))),
-            "未授予所需的只读权限，请重新连接。"
-        );
+        validate_login_scopes(&result["scopes"], require_gps)?;
         write_json(&self.dir.join("credentials.json"), &result)
     }
+}
+
+#[cfg(desktop)]
+fn validate_login_scopes(scopes: &Value, require_gps: bool) -> Result<()> {
+    let granted = scopes.as_array().context("Google 未返回授权权限。")?;
+    let has_scope = |scope| granted.iter().any(|value| value.as_str() == Some(scope));
+    ensure!(
+        LOGIN_SCOPES
+            .into_iter()
+            .filter(|scope| *scope != LOCATION_SCOPE)
+            .all(has_scope),
+        "未授予所需的只读权限，请重新连接。"
+    );
+    ensure!(
+        !require_gps || has_scope(LOCATION_SCOPE),
+        "未授予运动 GPS 的位置只读权限。"
+    );
+    Ok(())
 }
 
 fn client_config(dir: &Path, bundled: Option<&str>) -> Result<Value> {
@@ -320,6 +341,19 @@ fn wait_for_code(server: tiny_http::Server, state: &str) -> Result<String> {
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_requests_location_and_allows_ordinary_sync_if_location_is_declined() {
+        let basic_scopes: Vec<_> = LOGIN_SCOPES
+            .into_iter()
+            .filter(|scope| *scope != LOCATION_SCOPE)
+            .collect();
+
+        assert!(validate_login_scopes(&json!(LOGIN_SCOPES), true).is_ok());
+        assert!(validate_login_scopes(&json!(basic_scopes), false).is_ok());
+        assert!(validate_login_scopes(&json!(basic_scopes), true).is_err());
+        assert!(validate_login_scopes(&json!([LOCATION_SCOPE]), false).is_err());
+    }
 
     #[test]
     fn prefers_existing_client_and_uses_bundled_client_if_local_config_is_unavailable() {
