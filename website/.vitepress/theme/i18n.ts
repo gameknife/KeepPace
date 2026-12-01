@@ -1,6 +1,8 @@
 export interface I18nContent {
   meta: {
     appId: 'keeppace' | 'keepwise' | 'keepdesk'
+    /** used for release asset names, e.g. KeepWise-windows-x64.exe */
+    appName: string
     repoUrl: string
     releasesUrl: string
     /** true once a downloadable build is published on GitHub Releases */
@@ -51,11 +53,14 @@ export interface I18nContent {
   getApp: {
     title: string
     desc: string
-    download: string
+    downloadWin: string
+    downloadWinSub: string
+    downloadMac: string
+    downloadMacSub: string
+    allReleases: string
     guide: string
     guideHref: string
     source: string
-    platforms: string[]
     note: string
     noteNoRelease: string
   }
@@ -70,6 +75,7 @@ export interface I18nContent {
 export const zhCN: I18nContent = {
   meta: {
     appId: 'keeppace',
+    appName: 'KeepPace',
     repoUrl: 'https://github.com/gameknife/KeepPace',
     releasesUrl: 'https://github.com/gameknife/KeepPace/releases',
     hasRelease: true
@@ -175,13 +181,16 @@ export const zhCN: I18nContent = {
   },
   getApp: {
     title: '从今天开始，给自己留一份健康手记',
-    desc: 'Windows 版可以直接下载，免安装。首次使用需要连接你的 Google Health / Fitbit 账号，安装指南里有一步步的说明。',
-    download: '下载 Windows 版',
+    desc: 'Windows 版是一个免安装的单文件，双击就能用；macOS 版同时支持 Apple 芯片和 Intel 芯片。',
+    downloadWin: '下载 Windows 版',
+    downloadWinSub: 'Windows 10 / 11 · 免安装',
+    downloadMac: '下载 macOS 版',
+    downloadMacSub: 'macOS 11+ · Apple 芯片与 Intel',
+    allReleases: '全部版本与更新说明',
     guide: '安装与连接指南',
     guideHref: '/docs/getting-started',
     source: '在 GitHub 上查看',
-    platforms: ['Windows 免安装版', 'macOS', 'Linux', 'Android'],
-    note: '免费、MIT 协议开源。macOS、Linux 与 Android 版目前需按指南自行构建。',
+    note: '免费、MIT 协议开源。首次使用需要连接 Google Health / Fitbit 账号。macOS 版首次打开时，请在「访达」里右键点按应用并选择「打开」。',
     noteNoRelease: '安装包正在准备中，目前可以按安装指南从源码构建。免费、开源。'
   },
   family: {
@@ -195,6 +204,7 @@ export const zhCN: I18nContent = {
 export const enUS: I18nContent = {
   meta: {
     appId: 'keeppace',
+    appName: 'KeepPace',
     repoUrl: 'https://github.com/gameknife/KeepPace',
     releasesUrl: 'https://github.com/gameknife/KeepPace/releases',
     hasRelease: true
@@ -300,13 +310,16 @@ export const enUS: I18nContent = {
   },
   getApp: {
     title: 'Start your health journal today',
-    desc: 'The Windows version is a direct download with no installer. On first launch you connect your Google Health / Fitbit account — the guide walks you through it.',
-    download: 'Download for Windows',
+    desc: 'On Windows it is a single portable file — just double-click. The Mac version runs natively on both Apple silicon and Intel.',
+    downloadWin: 'Download for Windows',
+    downloadWinSub: 'Windows 10 / 11 · portable',
+    downloadMac: 'Download for macOS',
+    downloadMacSub: 'macOS 11+ · Apple silicon & Intel',
+    allReleases: 'All releases & notes',
     guide: 'Setup guide',
     guideHref: '/en/docs/getting-started',
     source: 'View on GitHub',
-    platforms: ['Windows portable', 'macOS', 'Linux', 'Android'],
-    note: 'Free and MIT-licensed. macOS, Linux and Android currently need to be built from source.',
+    note: 'Free and MIT-licensed. You will connect your Google Health / Fitbit account on first use. On macOS, right-click the app in Finder and choose Open the first time.',
     noteNoRelease: 'Installers are on the way. For now, follow the guide to build from source. Free and open source.'
   },
   family: {
