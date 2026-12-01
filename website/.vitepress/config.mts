@@ -5,15 +5,15 @@ const base = process.env.GITHUB_PAGES ? '/KeepPace/' : '/'
 export default defineConfig({
   base,
   title: '知律 · KeepPace',
-  description: '守心律 · 循节律。本地优先的个人健康手记原生应用，连接 Google Health / Fitbit Air',
+  description: '守心律，循节律。把手环里的数据，变成一本安静的健康手记。',
   srcExclude: ['README.md'],
   ignoreDeadLinks: true,
   head: [
     ['link', { rel: 'icon', type: 'image/png', href: `${base}brand/appicon_keeppace.png` }],
     ['meta', { name: 'theme-color', content: '#4d8d60' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: '知律 · KeepPace — 本地优先的个人健康手记原生应用' }],
-    ['meta', { property: 'og:description', content: '连接 Google Health / Fitbit Air，覆盖体征简报、年度热力图、GPS 运动轨迹、睡眠恢复与端到端加密 COS 同步。' }],
+    ['meta', { property: 'og:title', content: '知律 · KeepPace — 把手环里的数据，变成一本安静的健康手记' }],
+    ['meta', { property: 'og:description', content: '步数、睡眠、心率、跑步轨迹和随手手记，从 Fitbit / Google Health 同步，保存在你自己的设备上。' }],
     ['meta', { property: 'og:image', content: 'https://gameknife.github.io/KeepPace/screenshots/keeppace-desktop-light.png' }],
   ],
 
@@ -23,13 +23,11 @@ export default defineConfig({
       lang: 'zh-CN',
       themeConfig: {
         nav: [
-          { text: '首页', link: '/' },
-          { text: '核心能力', link: '/#features' },
-          { text: '界面体验', link: '/#showcase' },
-          { text: '隐私与规格', link: '/#specs' },
-          { text: '快速开始', link: '/#quickstart' },
+          { text: '功能', link: '/#features' },
+          { text: '隐私', link: '/#privacy' },
+          { text: '下载', link: '/#download' },
           {
-            text: '文档手册',
+            text: '文档',
             items: [
               { text: '文档总览', link: '/docs/' },
               { text: '安装与构建指南', link: '/docs/getting-started' },
@@ -59,7 +57,7 @@ export default defineConfig({
           ]
         },
         footer: {
-          message: '基于 MIT 协议开源 · 知系 Keep Suite 产品家族成员',
+          message: '知律 KeepPace · 知系 Keep Suite · MIT 开源',
           copyright: 'Copyright © 2026 gameknife / KeepPace'
         }
       }
@@ -70,13 +68,11 @@ export default defineConfig({
       link: '/en/',
       themeConfig: {
         nav: [
-          { text: 'Home', link: '/en/' },
           { text: 'Features', link: '/en/#features' },
-          { text: 'Showcase', link: '/en/#showcase' },
-          { text: 'Privacy & Specs', link: '/en/#specs' },
-          { text: 'Quick Start', link: '/en/#quickstart' },
+          { text: 'Privacy', link: '/en/#privacy' },
+          { text: 'Download', link: '/en/#download' },
           {
-            text: 'Documentation',
+            text: 'Docs',
             items: [
               { text: 'Docs Overview', link: '/en/docs/' },
               { text: 'Getting Started & Build', link: '/en/docs/getting-started' },
@@ -106,7 +102,7 @@ export default defineConfig({
           ]
         },
         footer: {
-          message: 'Released under the MIT License · Part of the Keep Suite Family',
+          message: 'KeepPace · Part of the Keep Suite · MIT License',
           copyright: 'Copyright © 2026 gameknife / KeepPace'
         }
       }

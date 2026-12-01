@@ -1,6 +1,6 @@
 ---
 layout: page
-title: KeepPace — Calm, Local-First Personal Health Journal
+title: KeepPace — A Calm Health Journal for Your Tracker Data
 ---
 
 <HomePage />
