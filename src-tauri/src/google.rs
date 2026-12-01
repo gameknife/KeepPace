@@ -314,7 +314,7 @@ fn wait_for_code(server: tiny_http::Server, state: &str) -> Result<String> {
             continue;
         }
         let response =
-            Response::from_string("已收到 Google 的授权结果，可以关闭此页并返回 PersonalHealth。")
+            Response::from_string("已收到 Google 的授权结果，可以关闭此页并返回 KeepPace。")
                 .with_header(
                     "Cache-Control: no-store"
                         .parse::<tiny_http::Header>()
