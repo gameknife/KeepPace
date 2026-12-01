@@ -283,7 +283,12 @@ fn client_config(dir: &Path, bundled: Option<&str>) -> Result<Value> {
     bundled
         .and_then(|value| serde_json::from_str(value).ok())
         .filter(valid)
-        .context("请将 Google Desktop app 客户端配置保存到 EXE 同目录的 .private/ghealth/client_secret.json，再点击「重新连接」。")
+        .with_context(|| {
+            format!(
+                "此版本未内置 Google 客户端配置。请将 Google Desktop app 客户端 JSON 保存为 {}，再点击「重新连接」。",
+                dir.join("client_secret.json").display()
+            )
+        })
 }
 
 #[cfg(desktop)]

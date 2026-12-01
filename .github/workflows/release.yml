@@ -93,6 +93,12 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p "$GITHUB_WORKSPACE/dist"
 
+      - name: Check bundled Google OAuth client
+        run: |
+          if [ -z "$PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON" ]; then
+            echo "::warning::PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON secret is not set; this release cannot open Google sign-in until users supply .private/ghealth/client_secret.json."
+          fi
+
       - name: Build Windows portable exe
         if: matrix.platform == 'windows'
         working-directory: ${{ env.APP_DIR }}
