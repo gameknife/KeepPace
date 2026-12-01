@@ -25,6 +25,7 @@ import {
   BrandLockup,
   MobileHeader,
   OverlayTitlebar,
+  UpdatePrompt,
   UtilityCluster,
   useCosSync,
 } from "@keep-suite/ui";
@@ -48,7 +49,7 @@ import {
   isTauriRuntime,
   paceApi,
   paceCosSyncApi,
-  paceWindowActions,
+  paceWindowActions, paceUpdateApi,
 } from "./api";
 import { SettingsModal } from "./components/SettingsModal";
 import { SharePosterSheet } from "./components/SharePosterSheet";
@@ -1018,6 +1019,7 @@ export function App() {
   return (
     <div className={`pace-shell ${collapsed ? "is-collapsed" : ""}`}>
       {isTauriRuntime() && <OverlayTitlebar actions={paceWindowActions} />}
+      {isTauriRuntime() && <UpdatePrompt api={paceUpdateApi} appName="知律" />}
 
       <aside className="pace-sidebar" aria-label="知律主导航">
         <div className="pace-sidebar-head">
