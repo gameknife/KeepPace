@@ -88,6 +88,47 @@ impl Store {
             writing: Mutex::new(None),
         })
     }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.root.join(".private/app/health.sqlite")
+    }
+
+    pub fn checkpoint_and_read_bytes(&self) -> Result<Vec<u8>, String> {
+        let db = self.db.lock().map_err(|_| "数据库锁异常".to_string())?;
+        let _ = db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        let path = self.db_path();
+        fs::read(&path).map_err(|e| format!("读取 health.sqlite 失败: {e}"))
+    }
+
+    pub fn replace_db_bytes(&self, bytes: &[u8]) -> Result<(), String> {
+        let mut guard = self.db.lock().map_err(|_| "数据库锁异常".to_string())?;
+        let path = self.db_path();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建数据库目录失败: {e}"))?;
+        }
+
+        // Release Windows file handle on health.sqlite before atomic swap
+        let placeholder = Connection::open_in_memory()
+            .map_err(|e| format!("创建临时内存连接失败: {e}"))?;
+        let old = std::mem::replace(&mut *guard, placeholder);
+        drop(old);
+
+        let tmp = path.with_extension("sync.tmp.sqlite");
+        fs::write(&tmp, bytes).map_err(|e| format!("写入同步临时库失败: {e}"))?;
+        let _ = fs::remove_file(format!("{}-wal", path.to_string_lossy()));
+        let _ = fs::remove_file(format!("{}-shm", path.to_string_lossy()));
+        if let Err(err) = fs::rename(&tmp, &path) {
+            let _ = fs::remove_file(&path);
+            fs::rename(&tmp, &path).map_err(|_| format!("替换 health.sqlite 失败: {err}"))?;
+        }
+
+        let reopened = Connection::open(&path).map_err(|e| format!("重新打开 health.sqlite 失败: {e}"))?;
+        reopened
+            .execute_batch(include_str!("../../server/schema.sql"))
+            .map_err(|e| format!("迁移同步数据库结构失败: {e}"))?;
+        *guard = reopened;
+        Ok(())
+    }
     pub fn handle(&self, action: &str, data: Value) -> Result<Value> {
         let mut db = self.db.lock().unwrap();
         let archive = self.root.join("data");

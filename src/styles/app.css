@@ -1,0 +1,548 @@
+@import "@keep-suite/tokens/tokens.css";
+@import "@keep-suite/ui/ui.css";
+@import "leaflet/dist/leaflet.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  font-family: var(--ks-font-sans);
+  color: var(--ks-text);
+  background-color: var(--ks-canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Desktop Quiet Rail Shell (NO Redundant Sidebar CTA) ── */
+.pace-shell {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  background-color: var(--ks-canvas);
+  background-image: var(--ks-ambient);
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  overflow: hidden;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+.pace-shell.is-collapsed {
+  grid-template-columns: 68px minmax(0, 1fr);
+}
+
+.pace-sidebar {
+  height: 100%;
+  background: var(--ks-sidebar);
+  border-right: 1px solid var(--ks-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  overflow: hidden;
+}
+
+/* Generous top padding so baked @3x 知律 KeepPace lockup breathes cleanly under the blank overlay titlebar */
+.pace-sidebar-head {
+  padding: 36px 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pace-shell.is-collapsed .pace-sidebar-head {
+  justify-content: center;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.pace-nav {
+  flex: 1 1 auto;
+  padding: 4px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.pace-nav-btn {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--ks-r-nav);
+  border: 0;
+  background: transparent;
+  color: var(--ks-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.pace-shell.is-collapsed .pace-nav-btn {
+  justify-content: center;
+  padding: 0;
+}
+
+.pace-nav-btn:hover {
+  background: var(--ks-surface-hover);
+  color: var(--ks-text);
+}
+
+.pace-nav-btn.is-active {
+  background: var(--ks-accent-soft);
+  color: var(--ks-accent-text);
+  font-weight: 650;
+}
+
+.pace-sidebar-bottom {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pace-device-card {
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--ks-surface-subtle);
+  border: 1px solid var(--ks-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.pace-device-card:hover {
+  background: var(--ks-surface-hover);
+  border-color: var(--ks-accent-border);
+}
+
+.pace-device-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ks-good-text);
+  flex-shrink: 0;
+}
+
+.pace-device-dot.is-offline {
+  background: #d97706;
+}
+
+.pace-sidebar-tools {
+  padding-top: 8px;
+  border-top: 1px solid var(--ks-hairline);
+  justify-content: space-around;
+}
+
+/* ── Desktop Main Content ── */
+.pace-main {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 38px 34px 36px;
+}
+
+.pace-main::-webkit-scrollbar {
+  width: 7px;
+}
+.pace-main::-webkit-scrollbar-thumb {
+  background: rgba(127, 142, 163, 0.25);
+  border-radius: 999px;
+}
+
+.pace-inner {
+  max-width: 1140px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pace-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.pace-heading-date {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ks-muted);
+}
+
+.pace-heading h1 {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--ks-text);
+  line-height: 1.3;
+}
+
+.pace-heading p {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  color: var(--ks-muted);
+}
+
+.pace-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Unified Card Surfaces ── */
+.pace-card {
+  background: var(--ks-surface-elev);
+  border: 1px solid var(--ks-border);
+  border-radius: var(--ks-r-card);
+  box-shadow: var(--ks-shadow-card);
+  padding: 18px 20px;
+}
+
+.pace-card-interactive {
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.pace-card-interactive:hover {
+  border-color: var(--ks-accent-border);
+  box-shadow: var(--ks-shadow-card-hover);
+  transform: translateY(-1px);
+}
+
+.pace-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.pace-card-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ks-text);
+}
+
+/* ── Annual & 12-Week Health Heatmap ── */
+.pace-heatmap-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 3px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.pace-heat-cell {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: var(--ks-surface-subtle);
+  transition: transform 120ms ease;
+}
+
+.pace-heat-cell:hover {
+  transform: scale(1.2);
+}
+
+.pace-heat-cell.lv-1 { background: var(--ks-heat-1); }
+.pace-heat-cell.lv-2 { background: var(--ks-heat-2); }
+.pace-heat-cell.lv-3 { background: var(--ks-heat-3); }
+.pace-heat-cell.lv-4 { background: var(--ks-heat-4); }
+
+/* ── Day Rhythm Pill Strip ── */
+.pace-day-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pace-day-pill {
+  padding: 10px 6px;
+  border-radius: 12px;
+  background: var(--ks-surface);
+  border: 1px solid var(--ks-border);
+  color: var(--ks-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.pace-day-pill:hover {
+  border-color: var(--ks-accent-border);
+}
+
+.pace-day-pill.is-active {
+  background: var(--ks-cta-bg);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: var(--ks-cta-shadow);
+}
+
+.pace-day-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ks-border-strong);
+}
+
+.pace-day-pill.is-active .pace-day-dot {
+  background: #ffffff;
+}
+
+.pace-day-dot.has-data {
+  background: var(--ks-accent);
+}
+
+/* ── Metrics Grid ── */
+.pace-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1040px) {
+  .pace-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pace-metric-val {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  margin-top: 8px;
+  color: var(--ks-text);
+}
+
+.pace-metric-val small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ks-muted);
+  margin-left: 3px;
+}
+
+.pace-progress-track {
+  margin-top: 10px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ks-surface-subtle);
+  overflow: hidden;
+}
+
+.pace-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ks-accent);
+}
+
+/* ── Two-Column Journal + Recent Activity ── */
+.pace-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 980px) {
+  .pace-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.pace-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.pace-tag-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-subtle);
+  color: var(--ks-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.pace-tag-btn.is-active {
+  background: var(--ks-accent-soft);
+  border-color: var(--ks-accent-border);
+  color: var(--ks-accent-text);
+  font-weight: 650;
+}
+
+/* ── Workout Cards & Leaflet Map Dark-Mode Filter ── */
+.pace-workout-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pace-workout-row {
+  width: 100%;
+  text-align: left;
+  padding: 13px 15px;
+  border-radius: 13px;
+  background: var(--ks-surface-subtle);
+  border: 1px solid var(--ks-hairline);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.pace-workout-row:hover {
+  background: var(--ks-surface-hover);
+  border-color: var(--ks-accent-border);
+}
+
+.pace-map-box {
+  height: 300px;
+  width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--ks-border);
+  background: var(--ks-surface-subtle);
+}
+
+.pace-map-box.tone-sage .leaflet-tile-pane {
+  filter: url(#map-tone-sage);
+}
+
+.pace-map-box.tone-minimal .leaflet-tile-pane {
+  filter: url(#map-tone-minimal);
+}
+
+.pace-map-box.tone-night .leaflet-tile-pane,
+:root[data-ks-theme="dark"] .pace-map-box:not(.tone-original) .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(92%) saturate(75%);
+}
+
+/* ── Sleep Breakdown Bar ── */
+.pace-sleep-bar {
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+  background: var(--ks-surface-subtle);
+}
+
+/* ── Android Mobile Shell (<= 760px or Android UA) ── */
+.pace-mobile-shell {
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--ks-canvas);
+  background-image: var(--ks-ambient);
+  padding-top: var(--ks-inset-top, 0px);
+  overflow: hidden;
+}
+
+.pace-mobile-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 14px 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pace-mobile-nav {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px 10px calc(10px + var(--ks-inset-bottom, 0px));
+  background: var(--ks-sidebar);
+  border-top: 1px solid var(--ks-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.pace-mobile-tab {
+  min-height: 46px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ks-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pace-mobile-tab.is-active {
+  background: var(--ks-accent-soft);
+  color: var(--ks-accent-text);
+  font-weight: 700;
+}
+
+.pace-mobile-days {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pace-mobile-vitals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pace-toast {
+  position: fixed;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--ks-text);
+  color: var(--ks-canvas);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  max-width: calc(100vw - 32px);
+}

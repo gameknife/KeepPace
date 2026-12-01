@@ -24,10 +24,17 @@ try {
         $bundledClient = @{ installed = @{ client_id = $client.client_id; client_secret = $client.client_secret } }
         [Environment]::SetEnvironmentVariable($clientVariable, ($bundledClient | ConvertTo-Json -Compress))
     }
-    cargo build --release --locked --features custom-protocol --bin personal-health --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target
-    if ($LASTEXITCODE -ne 0) { throw 'PersonalHealth build failed.' }
-    Copy-Item -LiteralPath src-tauri/target/release/personal-health.exe -Destination PersonalHealth.exe -Force
-    Get-Item -LiteralPath PersonalHealth.exe | Select-Object FullName, Length
+    Write-Host '[1/3] Build KeepPace frontend (React + Vite)'
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw 'KeepPace frontend build failed.' }
+
+    Write-Host '[2/3] Build KeepPace release binary'
+    cargo build --release --features custom-protocol --bin keeppace --manifest-path src-tauri/Cargo.toml --target-dir src-tauri/target
+    if ($LASTEXITCODE -ne 0) { throw 'KeepPace Rust build failed.' }
+
+    Write-Host '[3/3] Export portable KeepPace.exe'
+    Copy-Item -LiteralPath src-tauri/target/release/keeppace.exe -Destination KeepPace.exe -Force
+    Get-Item -LiteralPath KeepPace.exe | Select-Object FullName, Length
 } finally {
     [Environment]::SetEnvironmentVariable($clientVariable, $previousClient)
     Pop-Location

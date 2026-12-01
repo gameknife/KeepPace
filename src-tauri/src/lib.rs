@@ -1,10 +1,13 @@
 mod google;
 mod share;
 mod store;
+mod sync;
 
 use google::Google;
+use keep_tauri_core::window::{build_suite_main_window, SuiteWindowOptions};
 use serde_json::{json, Value};
 use store::Store;
+use sync::KeepPaceSyncState;
 use tauri::{AppHandle, Manager};
 
 #[tauri::command]
@@ -45,6 +48,7 @@ async fn google_read(
     .await
     .map_err(|_| json!({"message":"读取 Google Health 失败。"}))?
 }
+
 #[tauri::command]
 async fn connect(app: AppHandle, gps: bool) -> Result<(), String> {
     #[cfg(desktop)]
@@ -60,8 +64,35 @@ async fn connect(app: AppHandle, gps: bool) -> Result<(), String> {
     #[cfg(mobile)]
     {
         let _ = (app, gps);
-        Err("此版本尚未配置移动端 Google 授权。".into())
+        Err("移动端通过 COS 云同步接收主力电脑的 Fitbit 数据，无需配置 Google 授权。".into())
     }
+}
+
+#[tauri::command]
+fn win_start_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn win_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn win_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let maximized = window.is_maximized().map_err(|e| e.to_string())?;
+    if maximized {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn win_close(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -69,24 +100,25 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             #[cfg(desktop)]
-            let root = std::env::current_exe()?.parent().unwrap().to_owned();
+            let root = keep_tauri_core::portable::resolve_executable_anchor_dir()
+                .ok_or_else(|| anyhow::anyhow!("executable has no parent directory"))?;
             #[cfg(mobile)]
             let root = app.path().app_data_dir()?;
+
             app.manage(Store::open(root.clone())?);
             app.manage(Google::new(root.join(".private/ghealth"))?);
-            let window =
-                tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
-            #[cfg(windows)]
-            let window = window
-                .data_directory(root.join(".private/webview"))
-                .decorations(false)
-                .initialization_script("window.__PH_PLATFORM__ = 'windows';");
-            #[cfg(target_os = "macos")]
-            let window = window
-                .title_bar_style(tauri::TitleBarStyle::Overlay)
-                .hidden_title(true)
-                .initialization_script("window.__PH_PLATFORM__ = 'macos';");
-            window.build()?;
+            app.manage(KeepPaceSyncState {
+                sync_dir: root.join(".private/keeppace-sync"),
+            });
+
+            build_suite_main_window(
+                app,
+                SuiteWindowOptions {
+                    title: Some("知律 KeepPace".to_string()),
+                    webview_root: Some(root),
+                    extra_init_script: None,
+                },
+            )?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -94,8 +126,22 @@ pub fn run() {
             google_read,
             connect,
             share::save_share_image,
-            share::open_share_folder
+            share::open_share_folder,
+            win_start_drag,
+            win_minimize,
+            win_toggle_maximize,
+            win_close,
+            sync::sync_setup_create,
+            sync::sync_share_code_generate,
+            sync::sync_share_code_parse,
+            sync::sync_setup_link,
+            sync::sync_test_connection,
+            sync::sync_status,
+            sync::sync_poll_remote_update,
+            sync::sync_reconcile,
+            sync::sync_resolve_conflict,
+            sync::sync_set_auto_policy
         ])
         .run(tauri::generate_context!())
-        .expect("PersonalHealth startup failed");
+        .expect("KeepPace startup failed");
 }

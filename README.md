@@ -1,130 +1,158 @@
-# PersonalHealth
+# 知律 · KeepPace
 
-本地个人健康应用，连接 Google Health / Fitbit Air。界面、数据库和授权凭据都保存在本机。
-医学研究功能保留为后续方向，不纳入 MVP。
+本地优先的个人健康手记原生应用，连接 Google Health / Fitbit Air，隶属于 **知系 · Keep Suite** 产品家族，共享 [keep-suite-kit](https://github.com/gameknife/keep-suite-kit) 视觉规范、品牌固化资产、无边框窗口壳层与端到端加密 COS 同步引擎。
 
-## 打开应用
+## 界面预览（玉瓷浅色 · 森系苔绿）
 
-Windows 10/11 x64 可双击根目录的 **PersonalHealth.exe**。应用使用系统的 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。请把 EXE 放在当前用户可写的文件夹中。
+### 桌面端
 
-- 在本项目目录启动时，应用直接沿用已有的数据库、Google 配置和历史快照。
-- 把单个 EXE 复制到空目录，即可得到全新应用。如果 EXE 没有内置 OAuth 客户端，首次使用时请按下文配置一次。配置后，点击「连接 Google Health」或「重新连接」会直接打开系统浏览器中的 Google 授权页。确认后应用会自动同步。
-- 需要搬走自己的记录时，先关闭应用，再把 EXE、`.private/` 和 `data/` 一起复制到新目录。`.private/` 中包含个人凭据。分发给他人只需 EXE。
+![知律 KeepPace 桌面端浅色界面](docs/screenshots/keeppace-desktop-light.png)
 
-## 构建 Windows 绿色版
+### Android 移动端
 
-构建机需安装 Rust stable（MSVC x64）、Visual Studio C++ 构建工具和 Windows SDK。在项目根目录执行：
+<p align="center">
+  <img src="docs/screenshots/keeppace-mobile-light.png" alt="知律 KeepPace Android 移动端浅色界面" width="320" />
+</p>
 
-```powershell
-.\scripts\build-app.ps1 -GoogleOAuthClientPath '.private\ghealth\client_secret.json'
+> 以上预览使用示例数据，支持在 **玉瓷浅色 / 曜石深色**（含暗色热力图、深色地图与双主题分享海报）与 4 套共享色板间自由切换。
+
+## 产品规格
+
+| 属性 | 说明 |
+| :--- | :--- |
+| **产品名** | 知律 · `KeepPace` |
+| **Bundle ID** | `com.gameknife.keeppace` |
+| **技术栈** | Tauri 2 + React 19 + TypeScript 5.8 + Vite 7 + Rust + SQLite |
+| **默认主题** | 森系苔绿（`sage`），支持 玉瓷浅色 / 曜石深色 × 4 套共享色板切换 |
+| **目标平台** | Windows / macOS / Linux 桌面原生 App + Android 移动端 |
+| **核心存储** | `.private/app/health.sqlite`（SQLite，含指标、运动、睡眠、体重、手记与轨迹缓存） |
+| **COS 同步通道** | `keeppace-sync/{workspace_id}` · 分享码前缀 `kpcsync1_` · 快照 `.kpcsnap` |
+
+---
+
+## 核心能力
+
+- **今日简报与核心体征**：按时段与历史基线生成温暖简报，展示真实步数、主睡眠、静息心率、HRV 与近 6/7 日节律条，缺失值留空不伪造零值。
+- **年度健康热力图**：支持步数、锻炼距离、活动消耗、活跃区间、睡眠多指标与滚动 52 周 / 自然年切换，全面适配玉瓷浅色与曜石深色主题。
+- **运动与 GPS 轨迹**：按类型与是否含 GPS 筛选训练记录；按需读取并缓存 TCX 轨迹，在本地打包的 Leaflet + OpenStreetMap（支持深色调滤镜与纯轨迹模式）上回放路线、配速与心率。
+- **睡眠与身体趋势**：主睡眠与小睡分离、深睡/核心/REM 分期可视化、近 7 日睡眠节律、体重实测与 BMI 追踪。
+- **零阻力生活打卡与随手手记**：点击生活标签（咖啡、练爽了、轻食、晚睡等）与简短随记即时写库并触发多端同步。
+- **阶段手记海报**：一键生成 `1080 × 1350` 双主题（浅色/深色）PNG 分享海报，桌面端自动保存至同目录 `分享图片/`（文件名前缀 `KeepPace-`）。
+- **双端安静布局**：
+  - **桌面端**：34px 留空悬浮标题栏 + 克制安静的 4 视图侧栏（`今天 / 运动与足迹 / 睡眠与恢复 / 身体与趋势`，无强行凑数的冗余按钮）。
+  - **移动端（Android）**：共享 `MobileHeader` 顶栏 + `今天 / 运动 / 睡眠 / 趋势` 4 项安静底部栏，专注随时查看指标与随手打卡。
+
+---
+
+## 本地数据与安全隐私
+
+- **便携绿色运行**：Windows 10/11 x64 双击 `KeepPace.exe` 即用（依赖系统内置 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)）。
+- **本地目录结构**（桌面便携模式，位于 EXE 同目录；移动端使用应用私有目录）：
+  - 健康数据库：`.private/app/health.sqlite`
+  - COS 同步配置：`.private/sync/`
+  - Google OAuth 凭据：`.private/ghealth/`（**严格本机留存，永不纳入 COS 同步**）
+  - 原始快照归档：`data/`
+  - WebView2 隔离缓存：`.private/webview/`
+  - 导出海报：`分享图片/`
+- **迁移与分发**：迁移个人记录请先关闭应用，复制 `KeepPace.exe`、`.private/` 与 `data/`；分发给他人仅需单个 `KeepPace.exe`。
+- **地图隐私**：OpenStreetMap 底图仅按当前视口加载瓦片，原始 WGS84 GPS 路线在本机 Leaflet 叠加，不向地图服务上传轨迹，也不对大陆坐标额外套用 GCJ-02 偏移。
+
+---
+
+## 多端 COS 端到端加密同步
+
+基于共享 crate `keep-sync-cos` 实现桌面端与移动端数据同步：
+
+- **端到端加密**：使用 `Argon2id`（按 `keeppace-sync-key::{workspace_id}` 派生密钥）+ `XChaCha20-Poly1305` 加密快照 + `BLAKE3` 完整性校验。
+- **独立通道隔离**：使用独立 `keeppace-sync` 通道与 `kpcsync1_` 分享码，与知衡、知序完全隔离。
+- **仅同步数据库 + 跨端智能合并**：仅同步 `health.sqlite`（**严格排除 `.private/ghealth/` OAuth 凭据**）；合并时保留桌面端拉取的 Fitbit 指标（按 `_updated` 取最新），同时对移动端新增的生活标签取并集、保留手记内容；内置进程内同步锁与脏锁自愈。
+
+---
+
+## 开发、校验与构建
+
+### 前置依赖
+
+- Node.js 24+、Rust stable（MSVC x64 / macOS / Linux 工具链）
+- 同级目录需检出共享套件仓库 [keep-suite-kit](https://github.com/gameknife/keep-suite-kit)：
+
+```bash
+# 目录结构示例
+# parent/
+# ├── keep-suite-kit/
+# └── PersonalHealth/
+git clone https://github.com/gameknife/keep-suite-kit.git ../keep-suite-kit
+cd ../keep-suite-kit && npm install && npm run build
 ```
 
-产物是根目录的 `PersonalHealth.exe`。程序内嵌网页和 SQLite，直接访问 Google Health API。正常运行无需 Node、PowerShell、Chrome 或 ghealth。
+### 本地开发与测试
 
-构建时指定的 Desktop app 客户端配置会随 EXE 分发。桌面版优先使用 EXE 同目录下 `.private/ghealth/client_secret.json` 中已有的客户端配置，其次使用内置配置。只在本机已有配置的目录中运行时，可以省略构建参数。
+```bash
+npm install
 
-GitHub Actions 可通过仓库的 `PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON` secret 内置发布用的 Desktop app 客户端配置。未配置这个 secret 时，发布包使用用户本机的 OAuth 客户端配置。用户访问令牌和刷新令牌会在用户授权后保存在本机。
+# 前端构建检查
+npm run build
 
-应用使用 Tauri 2 的移动端入口。界面、健康记录解析、快照导入、SQLite 和只读 API 请求可在 Android / iOS 路径复用，移动端数据使用应用私有目录。本次交付 Windows；发布手机端时仍需注册各平台 OAuth 客户端、接入系统授权回调、生成原生工程并签名。桌面端的临时回环回调仅用于桌面授权。参见 [Google 原生应用 OAuth 指南](https://developers.google.com/identity/protocols/oauth2/native-app) 和 [Tauri 移动开发环境](https://v2.tauri.app/start/prerequisites/)。
-
-## MVP 功能
-
-- 健康概览：真实步数、主睡眠、静息心率、HRV；可按日期查看。
-- 活动与锻炼：保留主动记录、自动识别与手动录入的来源；按类型和日期筛选，查看运动时长、总时长、距离、平均配速、热量、平均心率和心率区间。
-- GPS 轨迹：在锻炼详情中按需读取 TCX 轨迹，显示 OpenStreetMap 底图与路线、起终点、时间轴、轨迹点的配速估算、累计距离与心率，支持地图缩放拖动、回到路线、纯轨迹切换和 JSON 导出。读取结果缓存在 SQLite。
-- 身体记录：体重实测趋势、测量时间、手动录入标记和备注；同一天多次测量在列表中全部保留，图表取最后一次，不向未测量日期填充值。
-- 趋势：7 / 30 / 90 天与自定义 1–365 天窗口。记录密集时显示 7 日均线，悬停可查看原始读数。尚未采集的日期留空。
-- 睡眠：主睡眠、小睡、分期时间线、短暂清醒，以及设备提供的分期摘要。
-- 点击右上角「分享成果」，选择指标与日期，可以写一句感想，预览并保存 1080 × 1350 的 PNG 海报。桌面版保存在 EXE 同目录的「分享图片」中，保存后可以打开所在文件夹。同名海报会自动编号。网页版可在支持的浏览器中选择保存位置。
-- 海报按原始记录计算阶段成果。步行距离只累计有距离的步行锻炼，体重取每天最后一次实测值。分享曲线保留逐日起伏，记录密集时按小组取均值。中间缺测的日期用虚线插值连接两端实测值，首条记录之前和末条记录之后留白。
-- 自定义：每日步数目标、睡眠目标、首页卡片显示偏好。
-- 生活记录：按日期保存文字与咖啡、运动、饮酒等生活标签。
-- 手动同步默认检查最近 90 天，按账号和数据类型补齐历史缺口。当天每次刷新，跨日后再补查一次前一天。扩大自定义范围时，只补取尚未查过的日期。
-
-桌面应用内通过 Tauri 调用本地数据层。只有 Google 桌面授权期间才会打开临时的本机回调端口。关闭窗口即退出应用。
-数据库位于 EXE 同目录下的 `.private/app/health.sqlite`，Google 凭据在 `.private/ghealth/`，原始响应在 `data/`，WebView2 的浏览数据在 `.private/webview/`。
-
-地图采用 OpenStreetMap 标准底图与本地打包的 Leaflet 1.9.4，无需申请地图 Key。
-底图按可见视图向 OpenStreetMap 请求，坐标与路线在本机叠加，不向地图服务上传整条轨迹。
-OSM 使用 WGS84 地理坐标；应用直接叠加 TCX 原始 GPS，Leaflet 负责 Web Mercator 显示投影，
-不会给中国大陆路线额外套用 GCJ-02 偏移。原始数据和导出保持原值。
-网络不可用时可以查看纯轨迹；公共底图是尽力提供的服务，不能保证在各网络环境下均可访问。
-来源和许可证见 THIRD_PARTY_NOTICES.md。
-
-配速单位为分钟/公里。平均配速优先采用 Google Health 的 `averagePaceSecondsPerMeter`，
-缺失时用有效运动时长除以距离；不使用包含暂停的总时长，也不对不同运动的配速取平均。
-轨迹点配速使用此前约 20 秒的累计距离变化估算，距离缺失时使用相邻 GPS 点间距离。
-不足 5 秒、轨迹分段、超过 90 秒的断点、时间倒退、距离计数重置或异常跳变处重新积累数据，显示为 —；
-窗口内距离变化不超过 0.5 米时显示“静止”。估算只用于展示，不改写原始轨迹。
-
-## 运行与验证
-
-仍可用 Node.js 24+ 运行原有浏览器版，或双击 `Start PersonalHealth.cmd`。该模式使用本机 `127.0.0.1:4317` 服务，其同步依赖下文的 CLI 工具。浏览器与桌面端共用同一套前端、快照解析和历史同步规则。
-
-服务端使用 Node.js 内置 HTTP 与 SQLite，前端为本地 HTML / CSS / JavaScript，无运行时 npm 依赖。
-开发测试需要先执行 `npm ci`。界面测试使用本机 Chrome 的独立临时配置，不读取个人浏览器资料。
-
-```powershell
+# 领域算法单元测试（日期归属、热力图、配速、轨迹、历史同步等 45 项）
 npm test
-npm run test:ui
-cargo test --release --locked --manifest-path src-tauri/Cargo.toml
+
+# Rust 单元测试（含 OAuth 回调与 health.sqlite 跨端合并）
+npm run test:rust
+
+# 启动桌面开发模式
+npx tauri dev
 ```
 
-验证覆盖日期归属、缺失值与真实零值、历史合并与重复导入、偏好与备注持久化、核心界面操作、
-小窗口布局，以及私密文件与跨站请求隔离。界面测试使用临时的合成数据，不写入个人数据库。
+### 构建 Windows 单文件便携版
 
-## 原有命令行工具
+```powershell
+# 若需将 Google Desktop OAuth 客户端配置内置进 EXE（可选）
+.\scripts\build-app.ps1 -GoogleOAuthClientPath '.private\ghealth\client_secret.json'
 
-- CLI 源码：`.tools/google-health-cli`，来源 https://github.com/Google-Health-API/google-health-cli。
-- 已编译 CLI：`.tools/ghealth.exe`。
-- 接入脚本：`scripts/health.ps1`。
-- 凭据：`.private/ghealth/`；数据导出：`data/`。这些目录均在 `.gitignore` 中。
+# 仅在本机已有 .private/ghealth 配置的目录运行时可省略参数
+.\scripts\build-app.ps1
+```
 
-## 配置 Google Health 授权
+产物输出为根目录的 `KeepPace.exe`（已开启 `custom-protocol` 内嵌前端资源）。CI 发布可通过 `PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON` secret 注入客户端配置。
 
-Google Cloud 项目启用 Google Health API 后，配置 External / Testing 的 OAuth 应用，
-把 Google Health 使用的账号加入测试用户，添加以下三个只读 scope：
+### Android 构建
+
+前置要求：JDK 17、Android SDK / NDK、`adb` 与 Rust target `aarch64-linux-android`。移动端数据可通过桌面端同步至 COS 后在手机端直接拉取查看与打卡。
+
+```bash
+npx tauri android init
+python ../keep-suite-kit/scripts/sync-app-icons.py
+npx tauri android build
+```
+
+---
+
+## Google Health 授权与数据抓取说明
+
+### 配置 Google Health OAuth
+
+在 Google Cloud 启用 Google Health API，配置 External / Testing OAuth 应用并将个人账号加入测试用户，添加以下只读 scope：
 
 - `https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly`
 - `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly`
 - `https://www.googleapis.com/auth/googlehealth.sleep.readonly`
+- `https://www.googleapis.com/auth/googlehealth.location.readonly`（可选，用于导出运动 GPS TCX 轨迹；跳过仍可同步基础健康数据）
 
-创建 **Desktop app** 类型的 OAuth 客户端，下载客户端 JSON 供构建时使用。使用已配置的桌面版时，用户只需在系统浏览器中完成 Google 授权。
+创建 **Desktop app** 类型 OAuth 客户端，将下载的 JSON 放至 `.private/ghealth/client_secret.json`（或在构建时通过 `-GoogleOAuthClientPath` 内置），在应用内点击「连接 Fitbit / Google Health」即可通过系统浏览器完成授权。授权仅在登录瞬间开启本机临时回环端口。
 
-如果下载的 EXE 没有内置客户端，请在 EXE 所在目录下创建 `.private/ghealth/`，将下载的 Desktop app 客户端 JSON 保存为其中的 `client_secret.json`，然后点击「连接 Google Health」或「重新连接」。这是一次性配置，令牌过期后可以直接重新授权。
+### 数据口径与配速规则
 
-首次连接和重新连接时都会一并申请运动 GPS 只读权限。请在 Google Cloud 的 Data Access 中添加
-`https://www.googleapis.com/auth/googlehealth.location.readonly`，并在 Google 授权页确认。
-GPS 导出同时需要 `activity_and_fitness.readonly` 和 `location.readonly`。跳过位置权限仍可同步基础健康数据并查看锻炼摘要。
-官方接口：https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/exportExerciseTcx
+- 默认按 `Asia/Singapore`（UTC+8）查询含今天在内的最近 90 天数据（步数、主睡眠与分期、静息心率、HRV、体重、锻炼），心率按 14 天、锻炼按 7 天分批抓取，完整成功后才原子入库，避免不完整快照污染趋势。
+- 体重由克换算为 `kg`，锻炼距离由毫米换算为 `km`，有效时长采用 `activeDuration`（不把暂停计入运动时间）。
+- 平均配速优先采用官方 `averagePaceSecondsPerMeter`；轨迹点配速基于约 20 秒滑动距离窗口估算，断点超过 90 秒或距离重置处自动重新累计，静止状态显示「静止」，绝不改写原始 GPS 数据。
 
-桌面版直接在应用中连接和续期。以下命令供原有命令行模式使用。
+---
 
-```powershell
-.\scripts\health.ps1 -Action Configure -ClientSecretPath 'C:\path\to\client_secret.json'
-.\scripts\health.ps1 -Action Login
-.\scripts\health.ps1 -Action Fetch
-```
+## 知系 · Keep Suite 产品家族
 
-Login 打开 Google 官方授权页面，由用户选择账号和确认只读授权。
-Testing 模式下刷新令牌会在七天后到期，需要重新登录。
-官方配置说明：https://developers.google.com/health/setup
-
-## 抓取内容
-
-默认按 Asia/Singapore 查询含今天在内的最近 90 天，保存官方 API JSON：
-每日步数、睡眠、每日心率聚合、静息心率、每日 HRV、体重和锻炼。
-心率每日聚合按不超过 14 天、锻炼按不超过 7 天分批，其余类型按不超过 90 天分批。睡眠、锻炼等列表会继续读取所有分页。
-历史锻炼列表若遇到 Google 的 5xx 错误，会改用官方 reconcile 接口取得权威会话标识，再逐条读取原记录。
-此回退会采用 Google 对重叠会话的官方取舍，并保留原记录的来源、备注和指标；不会合成运动记录。
-每类数据在 `results[].requests` 中记录实际查询区间。完整查过的历史日期会进入 SQLite 的同步记录，包括已查过但没有体重、锻炼等数据的日期。升级时会从已有账号快照建立这些记录。原始分批响应保存在快照的 `.parts/`。
-全部类型与分页成功后才发布完整快照；失败时不会以不完整的数据更新趋势。
-体重从克转换为 kg，锻炼距离从毫米转换为 km；有效时长使用接口的 activeDuration，不把暂停算作运动。
-`manifest.json` 记录查询范围、行数和分页是否仍有剩余。
-当天数据可能尚未完成同步；缺失记录不能按零值解释。
-
-以下命令可离线预览首次同步的完整查询窗口。实际同步会按当前 Google 账号扣除已完成的历史日期。
-
-```powershell
-.\scripts\health.ps1 -Action Preview -From 2026-10-29 -To 2026-11-04
-```
+| 产品 | 定位 | 默认色板 | 平台 | 仓库 |
+| :--- | :--- | :--- | :--- | :--- |
+| **知序 · KeepDesk** | 一屏个人工作台（项目 / 服务 / 行情 / 资讯） | 极光蓝调 (`cobalt`) | 纯桌面 App | [gameknife/personal-dashboard](https://github.com/gameknife/personal-dashboard) |
+| **知衡 · KeepWise** | 个人资产与财富管理 | 翡翠私行 (`emerald`) | 桌面 + Android | [gameknife/KeepWise](https://github.com/gameknife/KeepWise) |
+| **知律 · KeepPace** | 个人健康手记（Fitbit / Google Health） | 森系苔绿 (`sage`) | 桌面 + Android | [gameknife/PersonalHealth](https://github.com/gameknife/PersonalHealth) |
+| **Keep Suite Kit** | 共享品牌资产、Design Tokens、UI 与 COS 同步引擎 | 4 套共享色板 | 跨工程共享 | [gameknife/keep-suite-kit](https://github.com/gameknife/keep-suite-kit) |

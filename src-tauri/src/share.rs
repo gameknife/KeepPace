@@ -16,7 +16,7 @@ fn write_png(app: &AppHandle, name: &str, image: &str) -> Result<PathBuf> {
         .strip_suffix(".png")
         .ok_or_else(|| anyhow::anyhow!("无效的图片名称"))?;
     ensure!(
-        stem.starts_with("PersonalHealth-")
+        (stem.starts_with("KeepPace-") || stem.starts_with("PersonalHealth-"))
             && name.len() <= 150
             && stem.chars().all(|c| c.is_alphanumeric() || c == '-'),
         "无效的图片名称"

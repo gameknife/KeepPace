@@ -14,6 +14,8 @@ credentials.json
 
 # Native build output and Tauri-generated schemas.
 /PersonalHealth.exe
+/KeepPace.exe
+/dist/
 /src-tauri/target/
 /src-tauri/gen/schemas/
 *.sqlite
