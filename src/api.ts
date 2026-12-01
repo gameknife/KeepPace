@@ -6,6 +6,8 @@ import {
   DEFAULT_PREFERENCES,
   localDate,
   normalize,
+  normalizeIntraday,
+  normalizeSwimLengths,
   TIMEZONE,
   validateNote,
   validatePreferences,
@@ -17,8 +19,16 @@ import type {
   HealthDashboard,
   HealthNote,
   HealthPreferences,
+  IntradayData,
   RouteData,
+  SwimData,
+  WorkoutRecord,
 } from "./types";
+
+export interface ApiError extends Error {
+  status?: number;
+  code?: string;
+}
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -46,7 +56,7 @@ async function googleRead(
     return await invoke<string>("google_read", { resource, query, body });
   } catch (e: unknown) {
     const errObj = e as { message?: string; status?: number };
-    const err = new Error(errObj?.message ?? String(e)) as Error & { status?: number };
+    const err = new Error(errObj?.message ?? String(e)) as ApiError;
     err.status = errObj?.status;
     throw err;
   }
@@ -113,6 +123,23 @@ function dataRequest({ type, operation, from = "", to = "", token, id }: DataReq
   return googleRead(resource, query);
 }
 
+async function collectAllPages(type: string, operation: string, from: string, to: string) {
+  const field = operation === "rollup" ? "rollupDataPoints" : "dataPoints";
+  const points: unknown[] = [];
+  let token = "";
+  for (let i = 0; i < 20; i++) {
+    const doc = JSON.parse(await dataRequest({ type, operation, from, to, token })) as Record<
+      string,
+      unknown
+    >;
+    const batch = doc[field];
+    if (Array.isArray(batch)) points.push(...batch);
+    token = typeof doc.nextPageToken === "string" ? doc.nextPageToken : "";
+    if (!token) break;
+  }
+  return { [field]: points };
+}
+
 async function importSnapshot(id: string, skipInvalid = false): Promise<void> {
   let snapshot: Record<string, unknown>;
   try {
@@ -134,6 +161,7 @@ async function importSnapshot(id: string, skipInvalid = false): Promise<void> {
 let fitbitSyncState: FitbitSyncState = {
   running: false,
   kind: null,
+  days: undefined,
   error: null,
   finishedAt: null,
 };
@@ -199,20 +227,52 @@ function parseTcx(text: string): RouteData {
   return routeFromRows(rows) as unknown as RouteData;
 }
 
+const routeJobs = new Map<string, Promise<RouteData>>();
+const intradayJobs = new Map<string, Promise<IntradayData>>();
+const swimJobs = new Map<string, Promise<SwimData>>();
+
+async function webFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Local-Request": "1",
+      ...(options.headers ?? {}),
+    },
+  });
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    const err = new Error(
+      typeof data.error === "string" ? data.error : "请求未完成，请重试。",
+    ) as ApiError;
+    err.status = res.status;
+    err.code = typeof data.code === "string" ? data.code : undefined;
+    throw err;
+  }
+  return data as unknown as T;
+}
+
 export const paceApi = {
   async loadDashboard(): Promise<HealthDashboard> {
     if (!isTauriRuntime()) {
-      const res = await fetch("/api/dashboard", { headers: { "X-Local-Request": "1" } });
-      if (!res.ok) throw new Error("无法加载健康数据");
-      return (await res.json()) as HealthDashboard;
+      const data = await webFetch<HealthDashboard>("/api/dashboard");
+      return {
+        ...data,
+        weights: data.weights ?? [],
+        workouts: data.workouts ?? [],
+        cachedRouteIds: data.cachedRouteIds ?? [],
+        cachedSwimIds: data.cachedSwimIds ?? [],
+        notes: data.notes ?? [],
+        preferences: { ...DEFAULT_PREFERENCES, ...(data.preferences ?? {}) },
+      };
     }
     const pending = await storage<string[]>("pending");
     for (const id of pending) {
       await importSnapshot(id, true);
     }
-    const raw = await storage<Omit<HealthDashboard, "timezone" | "today" | "autoSyncEligible" | "sync">>(
-      "dashboard",
-    );
+    const raw = await storage<
+      Omit<HealthDashboard, "timezone" | "today" | "autoSyncEligible" | "sync">
+    >("dashboard");
     addSleepTotals(raw.days, raw.sleep);
     return {
       ...raw,
@@ -231,68 +291,159 @@ export const paceApi = {
 
   async saveNote(note: HealthNote): Promise<HealthNote> {
     if (!isTauriRuntime()) {
-      const res = await fetch("/api/note", {
+      return webFetch<HealthNote>("/api/note", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "X-Local-Request": "1" },
         body: JSON.stringify(note),
       });
-      return (await res.json()) as HealthNote;
     }
     return storage<HealthNote>("note", validateNote(note));
   },
 
   async savePreferences(prefs: HealthPreferences): Promise<HealthPreferences> {
     if (!isTauriRuntime()) {
-      const res = await fetch("/api/preferences", {
+      return webFetch<HealthPreferences>("/api/preferences", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "X-Local-Request": "1" },
         body: JSON.stringify(prefs),
       });
-      return (await res.json()) as HealthPreferences;
     }
     return storage<HealthPreferences>("preferences", validatePreferences(prefs));
   },
 
-  getFitbitSyncState(): FitbitSyncState {
+  async getFitbitSyncState(): Promise<FitbitSyncState> {
+    if (!isTauriRuntime()) {
+      return webFetch<FitbitSyncState>("/api/sync");
+    }
     return { ...fitbitSyncState };
   },
 
-  startFitbitSync(kind: "fetch" | "login" | "gps-login", days = 90): FitbitSyncState {
-    if (fitbitSyncState.running) throw new Error("已有同步任务正在执行。");
-    fitbitSyncState = { running: true, kind, error: null, finishedAt: null };
+  async startFitbitSync(
+    kind: "fetch" | "login" | "gps-login",
+    days = 90,
+  ): Promise<FitbitSyncState> {
+    if (!isTauriRuntime()) {
+      const endpoint =
+        kind === "gps-login" ? "/api/connect-gps" : kind === "login" ? "/api/connect" : "/api/sync";
+      return webFetch<FitbitSyncState>(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ days }),
+      });
+    }
+    if (fitbitSyncState.running) throw new Error("已有同步或连接正在进行。");
+    fitbitSyncState = { running: true, kind, days, error: null, finishedAt: null };
     void runFitbitSync(kind, days);
     return { ...fitbitSyncState };
   },
 
   async loadWorkoutRoute(id: string, refresh = false): Promise<RouteData> {
     if (!isTauriRuntime()) {
-      const res = await fetch(`/api/workouts/${id}/route`, {
+      return webFetch<RouteData>(`/api/workouts/${id}/route`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Local-Request": "1" },
         body: JSON.stringify({ refresh }),
       });
-      if (!res.ok) throw new Error("无法加载轨迹");
-      return (await res.json()) as RouteData;
     }
-    const { googleId, updatedAt, cached } = await storage<{
-      googleId?: string;
-      updatedAt?: string;
-      cached?: RouteData & { workoutUpdatedAt?: string };
-    }>("route", { id });
-    if (!refresh && cached && (!updatedAt || updatedAt === cached.workoutUpdatedAt)) {
-      return { ...cached, cached: true };
+    if (routeJobs.has(id)) return routeJobs.get(id)!;
+    if (routeJobs.size >= 2) throw new Error("正在读取其他轨迹，请稍后重试。");
+    const job = (async () => {
+      const { googleId, updatedAt, cached } = await storage<{
+        googleId?: string;
+        updatedAt?: string;
+        cached?: RouteData;
+      }>("route", { id });
+      if (!refresh && cached && (!updatedAt || updatedAt === cached.workoutUpdatedAt)) {
+        return { ...cached, cached: true };
+      }
+      if (!googleId) {
+        if (cached) return { ...cached, cached: true };
+        throw new Error("这条运动暂时没有离线 GPS 轨迹缓存（可在桌面端连接 Fitbit 后拉取）。");
+      }
+      try {
+        const text = await googleRead(
+          `dataTypes/exercise/dataPoints/${googleId}:exportExerciseTcx`,
+          [["alt", "media"]],
+        );
+        const route: RouteData = {
+          ...parseTcx(text),
+          workoutUpdatedAt: updatedAt ?? null,
+          fetchedAt: new Date().toISOString(),
+        };
+        await storage("saveRoute", { id, route });
+        return { ...route, cached: false };
+      } catch (e: unknown) {
+        const err = e as ApiError;
+        if (
+          err.status === 401 ||
+          err.status === 403 ||
+          /授权已失效|先连接 Google/.test(err.message ?? "")
+        ) {
+          const scopeErr = new Error("读取运动 GPS 需要额外的位置只读授权。") as ApiError;
+          scopeErr.code = "GPS_SCOPE_REQUIRED";
+          scopeErr.status = err.status;
+          throw scopeErr;
+        }
+        throw e;
+      }
+    })().finally(() => {
+      routeJobs.delete(id);
+    });
+    routeJobs.set(id, job);
+    return job;
+  },
+
+  async loadIntraday(date: string, refresh = false): Promise<IntradayData> {
+    if (!isTauriRuntime()) {
+      return webFetch<IntradayData>(`/api/intraday/${date}`, {
+        method: "POST",
+        body: JSON.stringify({ refresh }),
+      });
     }
-    if (!googleId) {
-      if (cached) return { ...cached, cached: true };
-      throw new Error("这条运动暂时没有离线 GPS 轨迹缓存（可在桌面端连接 Fitbit 后拉取）。");
+    if (intradayJobs.has(date)) return intradayJobs.get(date)!;
+    const job = (async () => {
+      const cached = await storage<IntradayData | null>("intraday", { date });
+      if (!refresh && cached && date < localDate()) {
+        return { ...cached, cached: true };
+      }
+      const [stepsDoc, hrDoc, sedentaryDoc] = await Promise.all([
+        collectAllPages("steps", "rollup", date, date),
+        collectAllPages("heart-rate", "rollup", date, date),
+        collectAllPages("sedentary-period", "list", date, date),
+      ]);
+      const intraday = normalizeIntraday(date, stepsDoc, hrDoc, sedentaryDoc) as IntradayData;
+      await storage("saveIntraday", { date, intraday });
+      return { ...intraday, cached: false };
+    })().finally(() => {
+      intradayJobs.delete(date);
+    });
+    intradayJobs.set(date, job);
+    return job;
+  },
+
+  async loadSwim(id: string, refresh = false): Promise<SwimData> {
+    if (!isTauriRuntime()) {
+      return webFetch<SwimData>(`/api/workouts/${id}/swim`, {
+        method: "POST",
+        body: JSON.stringify({ refresh }),
+      });
     }
-    const text = await googleRead(
-      `dataTypes/exercise/dataPoints/${googleId}:exportExerciseTcx`,
-      [["alt", "media"]],
-    );
-    const route = { ...parseTcx(text), workoutUpdatedAt: updatedAt, fetchedAt: new Date().toISOString() };
-    await storage("saveRoute", { id, route });
-    return { ...route, cached: false };
+    if (swimJobs.has(id)) return swimJobs.get(id)!;
+    const job = (async () => {
+      const { workout, cached } = await storage<{
+        workout: WorkoutRecord;
+        cached?: SwimData | null;
+      }>("swim", { id });
+      if (!refresh && cached && workout.updatedAt === cached.workoutUpdatedAt) {
+        return { ...cached, cached: true };
+      }
+      const from = workout.date;
+      const to = localDate(new Date(workout.end));
+      const swimDoc = await collectAllPages("swim-lengths-data", "list", from, to);
+      const swim = normalizeSwimLengths(workout, swimDoc) as SwimData;
+      await storage("saveSwim", { id, swim });
+      return { ...swim, cached: false };
+    })().finally(() => {
+      swimJobs.delete(id);
+    });
+    swimJobs.set(id, job);
+    return job;
   },
 
   saveShareImage: (name: string, imageBase64: string): Promise<[string, boolean]> =>
