@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, FolderOpen, Save, X } from "lucide-react";
-import type { ResolvedTheme, SuitePalette } from "@keep-suite/tokens";
+import { getWordmarkSrc } from "@keep-suite/brand";
+import type { ResolvedTheme } from "@keep-suite/tokens";
 import { FocusSheet } from "@keep-suite/ui";
+import posterSerifUrl from "../assets/fonts/keeppace-serif.woff2?url";
 import { workoutDisplay } from "../../public/assistant.js";
 import { availableHeatmapYears, buildHeatmapGrid, HEATMAP_METRICS } from "../../public/heatmap.js";
 import { formatPace } from "../../public/pace.js";
@@ -9,121 +11,82 @@ import { routeGeometry } from "../../public/route-geometry.js";
 import { posterStory, posterTrend, shareReadings } from "../../public/trend-image.js";
 import { isTauriRuntime, paceApi } from "../api";
 import type { HealthDashboard, RouteData, ShareRequest, WorkoutRecord } from "../types";
-import { fmtClock, METRIC_INFO, valueText } from "../utils/format";
+import { METRIC_INFO, valueText } from "../utils/format";
 
 export interface SharePosterSheetProps {
   request: ShareRequest | null;
   dashboard: HealthDashboard | null;
   defaultRange: { from: string; to: string };
   theme: ResolvedTheme;
-  palette: SuitePalette;
   isMobile: boolean;
   onClose: () => void;
   onToast: (msg: string) => void;
 }
 
-interface PosterThemeTokens {
-  bg0: string;
-  bg1: string;
-  bg2: string;
-  hero0: string;
-  hero1: string;
-  hero2: string;
-  cardBg: string;
-  cardBorder: string;
+/* ── 森系手记 · Poster design tokens ──
+   Paper ground + pale sage plate (light) / deep forest ground (林间夜读, dark).
+   Posters carry KeepPace's own sage identity regardless of the app palette. */
+interface PosterTokens {
+  ground: string;
+  plate: string;
   ink: string;
   ink2: string;
   muted: string;
   accent: string;
-  accentSoft: string;
-  accentGlow: string;
-  gridLine: string;
-  gold: string;
+  leaf: string;
+  leafSoft: string;
+  leafFill: string;
+  leafFillSoft: string;
+  guide: string;
+  divider: string;
   heat: string[];
+  emblem: [string, string];
 }
 
-function getPosterTokens(theme: ResolvedTheme, palette: SuitePalette): PosterThemeTokens {
-  const dark = theme === "dark";
-  const accents: Record<
-    SuitePalette,
-    {
-      lightAccent: string;
-      darkAccent: string;
-      lightHero: [string, string, string];
-      darkHero: [string, string, string];
-      lightBg: [string, string, string];
-      darkBg: [string, string, string];
-      lightHeat: string[];
-      darkHeat: string[];
-    }
-  > = {
-    sage: {
-      lightAccent: "#3d7a55",
-      darkAccent: "#79b886",
-      lightHero: ["#1b3f30", "#265341", "#336850"],
-      darkHero: ["#0f2419", "#153022", "#0c1b14"],
-      lightBg: ["#f5f8f2", "#eef4ea", "#fafbf7"],
-      darkBg: ["#09100c", "#0e1712", "#070c09"],
-      lightHeat: ["#e7ede2", "#cfe4ca", "#96c493", "#579468", "#2d6245"],
-      darkHeat: ["rgba(173,214,184,0.10)", "rgba(121,184,134,0.28)", "rgba(121,184,134,0.52)", "rgba(121,184,134,0.78)", "#a7dfb3"],
-    },
-    emerald: {
-      lightAccent: "#0d9488",
-      darkAccent: "#2dd4bf",
-      lightHero: ["#0c3d38", "#0f544e", "#146b63"],
-      darkHero: ["#072220", "#0a2e2b", "#09181d"],
-      lightBg: ["#f2f9f7", "#e8f4f1", "#f8fcfb"],
-      darkBg: ["#060e10", "#0b1619", "#060b0e"],
-      lightHeat: ["#e4efed", "#c2e8e1", "#7fd0c2", "#31ab98", "#0d7c71"],
-      darkHeat: ["rgba(153,246,228,0.10)", "rgba(45,212,191,0.28)", "rgba(45,212,191,0.52)", "rgba(45,212,191,0.78)", "#5eead4"],
-    },
-    cobalt: {
-      lightAccent: "#4f46e5",
-      darkAccent: "#818cf8",
-      lightHero: ["#1e225c", "#2b3280", "#294899"],
-      darkHero: ["#111536", "#161d4a", "#0d162c"],
-      lightBg: ["#f3f5fc", "#eaeeFA", "#f8f9fd"],
-      darkBg: ["#070a14", "#0c1121", "#060911"],
-      lightHeat: ["#e6eaf5", "#cfd8fc", "#9eabfa", "#646df0", "#4138c7"],
-      darkHeat: ["rgba(165,180,252,0.10)", "rgba(129,140,248,0.28)", "rgba(129,140,248,0.52)", "rgba(129,140,248,0.78)", "#a5b4fc"],
-    },
-    warm: {
-      lightAccent: "#b45309",
-      darkAccent: "#f59e0b",
-      lightHero: ["#4a2a0d", "#6a3a10", "#844a16"],
-      darkHero: ["#24160a", "#311e0e", "#17100a"],
-      lightBg: ["#f9f5ee", "#f3ebde", "#fcf9f3"],
-      darkBg: ["#0d0a07", "#14100b", "#0a0806"],
-      lightHeat: ["#eee7db", "#fbe2be", "#f2bc75", "#d98229", "#a84c0b"],
-      darkHeat: ["rgba(246,194,120,0.10)", "rgba(245,158,11,0.28)", "rgba(245,158,11,0.52)", "rgba(245,158,11,0.78)", "#fcd34d"],
-    },
-  };
+const POSTER_TOKENS: Record<ResolvedTheme, PosterTokens> = {
+  light: {
+    ground: "#f4f1e9",
+    plate: "#e3eadb",
+    ink: "#1f2a23",
+    ink2: "#3b443d",
+    muted: "#646a60",
+    accent: "#2f5a3e",
+    leaf: "#a3bba1",
+    leafSoft: "#b3c7b0",
+    leafFill: "rgba(255,255,255,0.4)",
+    leafFillSoft: "rgba(255,255,255,0.3)",
+    guide: "#9db59b",
+    divider: "#cfcdc2",
+    heat: ["#f4f1e9", "#cbdac2", "#9dbb9c", "#5f8a68", "#2f5a3e"],
+    emblem: ["#4d8d60", "#326644"],
+  },
+  dark: {
+    ground: "#1b2620",
+    plate: "#243329",
+    ink: "#ece8dc",
+    ink2: "#cfd3c8",
+    muted: "#a7b0a2",
+    accent: "#a9c9a6",
+    leaf: "rgba(169,201,166,0.42)",
+    leafSoft: "rgba(169,201,166,0.32)",
+    leafFill: "rgba(169,201,166,0.07)",
+    leafFillSoft: "rgba(169,201,166,0.05)",
+    guide: "rgba(169,201,166,0.55)",
+    divider: "rgba(236,232,220,0.18)",
+    heat: ["#1b2620", "#2f4a38", "#4f7a5a", "#7fa982", "#b5d4b0"],
+    emblem: ["#79b886", "#4e8c60"],
+  },
+};
 
-  const p = accents[palette] ?? accents.sage;
-  return {
-    bg0: dark ? p.darkBg[0] : p.lightBg[0],
-    bg1: dark ? p.darkBg[1] : p.lightBg[1],
-    bg2: dark ? p.darkBg[2] : p.lightBg[2],
-    hero0: dark ? p.darkHero[0] : p.lightHero[0],
-    hero1: dark ? p.darkHero[1] : p.lightHero[1],
-    hero2: dark ? p.darkHero[2] : p.lightHero[2],
-    cardBg: dark ? "rgba(255,255,255,0.045)" : "rgba(255,255,255,0.90)",
-    cardBorder: dark ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.08)",
-    ink: dark ? "#f2f7f3" : "#182b22",
-    ink2: dark ? "#c3d2c7" : "#445a4e",
-    muted: dark ? "#7d9384" : "#6f8276",
-    accent: dark ? p.darkAccent : p.lightAccent,
-    accentSoft: dark ? "rgba(255,255,255,0.07)" : "rgba(61,122,85,0.09)",
-    accentGlow: dark ? "rgba(121,184,134,0.22)" : "rgba(255,255,255,0.16)",
-    gridLine: dark ? "rgba(255,255,255,0.08)" : "rgba(24,43,34,0.08)",
-    gold: dark ? "#e5b878" : "#d9a25f",
-    heat: dark ? p.darkHeat : p.lightHeat,
-  };
-}
-
-const SANS = '"SF Pro Display", "Segoe UI Variable", "PingFang SC", "Microsoft YaHei", sans-serif';
-const SERIF = 'Georgia, "Songti SC", "Noto Serif SC", SimSun, serif';
+const POSTER_FONT = "KeepPace Serif";
+const SERIF = `"${POSTER_FONT}", "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, serif`;
+const SANS = '"Segoe UI Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
 const DAY_MS = 86400000;
+const CN_MONTHS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+/* The in-app BrandEmblem glyph (24×24 box), so the poster mark matches the software. */
+const EMBLEM_GLYPH = "M1.8 12.6h4.4l2.5 3.4L11.6 4.5l3.2 15 2.5-9.5 1.7 2.6h3.2";
+const WORDMARK_RATIO = 54 / 38;
 
 const TREND_SHARE_METRICS: Record<string, { name: string; unit: string; color: string }> = {
   weight: { name: "体重", unit: "kg", color: "green" },
@@ -138,99 +101,260 @@ const TREND_SHARE_METRICS: Record<string, { name: string; unit: string; color: s
 };
 
 const monthDay = (date: string) => `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
+const dotDate = (date: string) => date.replaceAll("-", ".");
+const shortDate = (date: string) => `${date.slice(5, 7)}.${date.slice(8, 10)}`;
 
-function drawHeroBackdrop(
+function periodLabel(from: string, to: string) {
+  const fm = Number(from.slice(5, 7));
+  const tm = Number(to.slice(5, 7));
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${CN_MONTHS[fm - 1]}月`;
+  if (from.slice(0, 4) === to.slice(0, 4)) return `${CN_MONTHS[fm - 1]}月至${CN_MONTHS[tm - 1]}月`;
+  return `${from.slice(0, 4)}.${fm} — ${to.slice(0, 4)}.${tm}`;
+}
+
+function rangeLabel(from: string, to: string) {
+  if (from === to) return dotDate(from);
+  return from.slice(0, 4) === to.slice(0, 4)
+    ? `${dotDate(from)} — ${shortDate(to)}`
+    : `${dotDate(from)} — ${dotDate(to)}`;
+}
+
+function dayPart(iso?: string) {
+  if (!iso) return "";
+  const hour = new Date(iso).getHours();
+  if (Number.isNaN(hour)) return "";
+  if (hour < 5) return "深夜";
+  if (hour < 8) return "清晨";
+  if (hour < 11) return "上午";
+  if (hour < 13) return "中午";
+  if (hour < 17) return "下午";
+  if (hour < 19) return "傍晚";
+  return "夜晚";
+}
+
+function clockDuration(seconds: number) {
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return `${h ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
+}
+
+/* ── Canvas text helpers ── */
+
+function setText(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-  t: PosterThemeTokens,
-  photo: HTMLImageElement | null,
+  weight: number,
+  size: number,
+  color: string,
+  align: CanvasTextAlign = "center",
+  family = SERIF,
+  spacingEm = 0,
 ) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.clip();
+  ctx.font = `${weight} ${size}px ${family}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = "alphabetic";
+  ctx.letterSpacing = `${(size * spacingEm).toFixed(2)}px`;
+  return size * spacingEm;
+}
 
-  const grad = ctx.createLinearGradient(x, y, x + w, y + h);
-  grad.addColorStop(0, t.hero0);
-  grad.addColorStop(0.55, t.hero1);
-  grad.addColorStop(1, t.hero2);
-  ctx.fillStyle = grad;
-  ctx.fillRect(x, y, w, h);
+/** Centered text with tracking: canvas adds the spacing after the last glyph too, so nudge it back. */
+function fillTracked(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, spacing: number) {
+  ctx.fillText(text, x + spacing / 2, y);
+}
 
-  if (photo) {
-    ctx.globalAlpha = 0.24;
-    const scale = Math.max(w / photo.width, h / photo.height);
-    const dw = photo.width * scale;
-    const dh = photo.height * scale;
-    ctx.drawImage(photo, x + (w - dw) / 2, y + (h - dh) * 0.4, dw, dh);
-    ctx.globalAlpha = 1;
-    const veil = ctx.createLinearGradient(x, y + h, x + w, y);
-    veil.addColorStop(0, `${t.hero0}e6`);
-    veil.addColorStop(0.65, `${t.hero1}a6`);
-    veil.addColorStop(1, `${t.hero2}80`);
-    ctx.fillStyle = veil;
-    ctx.fillRect(x, y, w, h);
+function fitSize(ctx: CanvasRenderingContext2D, text: string, weight: number, size: number, maxWidth: number) {
+  let s = size;
+  ctx.letterSpacing = "0px";
+  for (; s > size * 0.55; s -= 2) {
+    ctx.font = `${weight} ${s}px ${SERIF}`;
+    if (ctx.measureText(text).width <= maxWidth) break;
   }
+  return s;
+}
 
-  // Keep-Suite ambient light orbs & delicate topographic rings
-  const orb1 = ctx.createRadialGradient(x + w * 0.86, y + h * 0.16, 4, x + w * 0.86, y + h * 0.16, w * 0.42);
-  orb1.addColorStop(0, t.accentGlow);
-  orb1.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = orb1;
-  ctx.fillRect(x, y, w, h);
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number) {
+  const lines: string[] = [];
+  let line = "";
+  for (const ch of text) {
+    if (line && ctx.measureText(line + ch).width > maxWidth) {
+      lines.push(line);
+      line = "";
+      if (lines.length === maxLines) break;
+    }
+    line += ch;
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  return lines;
+}
 
-  ctx.strokeStyle = "rgba(255,255,255,0.08)";
-  ctx.lineWidth = 1;
-  for (let i = 1; i <= 4; i++) {
-    ctx.beginPath();
-    ctx.arc(x + w * 0.9, y + h * 0.14, 52 * i, 0, Math.PI * 2);
-    ctx.stroke();
+/** Big light numeral with its unit in accent green, centered as one group. */
+function drawFigure(
+  ctx: CanvasRenderingContext2D,
+  figure: string,
+  unit: string,
+  cx: number,
+  baseline: number,
+  size: number,
+  maxWidth: number,
+  t: PosterTokens,
+) {
+  const unitSize = Math.max(14, Math.round(size * 0.2));
+  ctx.letterSpacing = "0px";
+  ctx.font = `400 ${unitSize}px ${SERIF}`;
+  const uw = unit ? ctx.measureText(unit).width + 8 : 0;
+  const s = fitSize(ctx, figure, 300, size, maxWidth - uw);
+  setText(ctx, 300, s, t.ink, "left", SERIF, -0.02);
+  const fw = ctx.measureText(figure).width;
+  const x0 = cx - (fw + uw) / 2;
+  ctx.fillText(figure, x0, baseline);
+  if (unit) {
+    setText(ctx, 400, unitSize, t.accent, "left");
+    ctx.fillText(unit, x0 + fw + 8, baseline);
+  }
+}
+
+function drawHeader(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  top: number,
+  title: string,
+  kicker: string,
+  t: PosterTokens,
+  kickerTracking = 0.3,
+) {
+  fillTracked(ctx, title, cx, top + 13, setText(ctx, 600, 13, t.ink, "center", SERIF, 0.32));
+  fillTracked(ctx, kicker, cx, top + 33, setText(ctx, 500, 10.5, t.accent, "center", SANS, kickerTracking));
+}
+
+function drawCaption(ctx: CanvasRenderingContext2D, caption: string, cx: number, baseline: number, maxWidth: number, t: PosterTokens) {
+  if (!caption) return;
+  setText(ctx, 400, 14.5, t.ink2, "left", SERIF, 0.04);
+  const open = "“";
+  const close = "”";
+  const ow = ctx.measureText(open).width;
+  const body = ctx.measureText(caption).width > maxWidth - ow * 2 ? wrapLines(ctx, caption, maxWidth - ow * 2, 1)[0] : caption;
+  const bw = ctx.measureText(body).width;
+  const cw = ctx.measureText(close).width;
+  let x = cx - (ow + bw + cw) / 2;
+  ctx.fillStyle = t.accent;
+  ctx.fillText(open, x, baseline);
+  x += ow;
+  ctx.fillStyle = t.ink2;
+  ctx.fillText(body, x, baseline);
+  x += bw;
+  ctx.fillStyle = t.accent;
+  ctx.fillText(close, x, baseline);
+}
+
+/* ── Brand lockup: the in-app emblem + the suite's SVG wordmark ── */
+
+function drawEmblem(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, t: PosterTokens) {
+  ctx.save();
+  const grad = ctx.createLinearGradient(x, y, x + size, y + size);
+  grad.addColorStop(0, t.emblem[0]);
+  grad.addColorStop(1, t.emblem[1]);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, Math.round(size * 0.27));
+  ctx.fill();
+  const glyph = Math.round(size * 0.62);
+  ctx.translate(x + (size - glyph) / 2, y + (size - glyph) / 2);
+  ctx.scale(glyph / 24, glyph / 24);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2.1;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke(new Path2D(EMBLEM_GLYPH));
+  ctx.restore();
+}
+
+function drawLockup(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  top: number,
+  iconSize: number,
+  wordmarkHeight: number,
+  t: PosterTokens,
+  wordmark: HTMLImageElement | null,
+) {
+  const ratio = wordmark?.naturalWidth && wordmark.naturalHeight ? wordmark.naturalWidth / wordmark.naturalHeight : WORDMARK_RATIO;
+  const ww = wordmarkHeight * ratio;
+  const x0 = cx - (iconSize + 10 + ww) / 2;
+  drawEmblem(ctx, x0, top + (wordmarkHeight - iconSize) / 2, iconSize, t);
+  if (wordmark) {
+    ctx.drawImage(wordmark, x0 + iconSize + 10, top, ww, wordmarkHeight);
+  } else {
+    setText(ctx, 600, wordmarkHeight * 0.5, t.ink, "left");
+    ctx.fillText("知律", x0 + iconSize + 10, top + wordmarkHeight * 0.55);
+  }
+}
+
+/* ── Botanical decoration: an opposite-leaf fern and an alternate-leaf twig, never mirrored ── */
+
+type SprigSpec = [bx: number, by: number, cx: number, cy: number, tx: number, ty: number, n: number, maxL: number, ang: number, alt: boolean];
+
+function sprigPath([bx, by, cx, cy, tx, ty, n, maxL, ang, alt]: SprigSpec) {
+  const path = new Path2D();
+  const at = (s: number): [number, number] => [
+    (1 - s) * (1 - s) * bx + 2 * (1 - s) * s * cx + s * s * tx,
+    (1 - s) * (1 - s) * by + 2 * (1 - s) * s * cy + s * s * ty,
+  ];
+  const slope = (s: number): [number, number] => [
+    2 * (1 - s) * (cx - bx) + 2 * s * (tx - cx),
+    2 * (1 - s) * (cy - by) + 2 * s * (ty - cy),
+  ];
+  path.moveTo(bx, by);
+  path.quadraticCurveTo(cx, cy, tx, ty);
+  for (let i = 0; i < n; i++) {
+    const s = 0.1 + (0.86 * i) / n;
+    const [px, py] = at(s);
+    const [dx, dy] = slope(s);
+    const a = Math.atan2(dy, dx);
+    for (const side of alt ? [i % 2 ? 1 : -1] : [1, -1]) {
+      const a2 = a + side * ang * (alt ? 1 : 1 + 0.08 * Math.sin(i * 1.7));
+      const len = maxL * (alt ? 1 - s * 0.45 : 1 - s * 0.72);
+      const ex = px + Math.cos(a2) * len;
+      const ey = py + Math.sin(a2) * len;
+      const mx = (px + ex) / 2;
+      const my = (py + ey) / 2;
+      const w = len * (alt ? 0.38 : 0.3);
+      const pa = a2 + Math.PI / 2;
+      path.moveTo(px, py);
+      path.quadraticCurveTo(mx + Math.cos(pa) * w, my + Math.sin(pa) * w, ex, ey);
+      path.quadraticCurveTo(mx - Math.cos(pa) * w, my - Math.sin(pa) * w, px, py);
+    }
+  }
+  return path;
+}
+
+function drawSprigs(ctx: CanvasRenderingContext2D, x: number, y: number, t: PosterTokens, fern: SprigSpec, twig: SprigSpec) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineJoin = "round";
+  for (const [spec, fill, stroke, width] of [
+    [fern, t.leafFill, t.leaf, 0.8],
+    [twig, t.leafFillSoft, t.leafSoft, 0.7],
+  ] as const) {
+    const path = sprigPath(spec);
+    ctx.fillStyle = fill;
+    ctx.fill(path);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    ctx.stroke(path);
   }
   ctx.restore();
 }
 
-function drawPill(
-  ctx: CanvasRenderingContext2D,
-  label: string,
-  x: number,
-  y: number,
-  bg: string,
-  fg: string,
-) {
-  ctx.font = `600 11.5px ${SANS}`;
-  const tw = ctx.measureText(label).width;
-  const pw = tw + 22;
-  const ph = 24;
-  ctx.fillStyle = bg;
+function beginPlate(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, t: PosterTokens) {
+  ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x, y, pw, ph, 12);
-  ctx.fill();
-  ctx.fillStyle = fg;
-  ctx.textAlign = "left";
-  ctx.fillText(label, x + 11, y + 16);
-}
-
-function drawCaptionBlock(
-  ctx: CanvasRenderingContext2D,
-  caption: string,
-  x: number,
-  y: number,
-  maxW: number,
-  t: PosterThemeTokens,
-) {
-  if (!caption) return;
-  ctx.fillStyle = t.gold;
-  ctx.beginPath();
-  ctx.roundRect(x, y, 3, 30, 2);
-  ctx.fill();
-  ctx.font = `500 16px ${SERIF}`;
-  ctx.fillStyle = t.ink;
-  ctx.textAlign = "left";
-  ctx.fillText(caption, x + 14, y + 21, maxW - 14);
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.fillStyle = t.plate;
+  ctx.fillRect(x, y, w, h);
 }
 
 function cubicSpans(points: Array<[number, number]>, flatStart = false, flatEnd = false) {
@@ -251,6 +375,18 @@ function cubicSpans(points: Array<[number, number]>, flatStart = false, flatEnd 
   });
 }
 
+function preparePoster(canvas: HTMLCanvasElement, w: number, h: number, t: PosterTokens) {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  ctx.letterSpacing = "0px";
+  ctx.fillStyle = t.ground;
+  ctx.fillRect(0, 0, w, h);
+  return ctx;
+}
+
+/* ── 阶段手记 (1080×1440) ── */
+
 function drawTrendPoster(
   canvas: HTMLCanvasElement,
   dashboard: HealthDashboard,
@@ -258,402 +394,291 @@ function drawTrendPoster(
   from: string,
   to: string,
   caption: string,
-  t: PosterThemeTokens,
-  photo: HTMLImageElement | null,
+  t: PosterTokens,
+  wordmark: HTMLImageElement | null,
 ) {
   const readings = shareReadings(dashboard, metric, from, to) as Array<{ date: string; value: number }>;
   if (!readings.length) return false;
   const info = TREND_SHARE_METRICS[metric] ?? METRIC_INFO.steps;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return false;
-  ctx.setTransform(2, 0, 0, 2, 0, 0);
-
   const W = 540;
-  const H = 675;
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, t.bg0);
-  bg.addColorStop(0.55, t.bg1);
-  bg.addColorStop(1, t.bg2);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
+  const H = 720;
+  const cx = W / 2;
+  const ctx = preparePoster(canvas, W, H, t);
+  if (!ctx) return false;
 
-  const story = posterStory(readings, metric, info, dashboard.preferences.stepsGoal) as {
-    lead: string;
-    value: number;
-    unit: string;
-    story: string;
-    note: string;
-    label: string;
-  };
-  const figure = valueText(story.value, metric === "sleep" || metric === "rhr" ? 1 : 2);
+  const goal = dashboard.preferences.stepsGoal;
+  const story = posterStory(readings, metric, info, goal) as { lead: string; value: number; unit: string; story: string };
 
-  // Hero card
-  drawHeroBackdrop(ctx, 28, 28, W - 56, 250, 22, t, photo);
-  drawPill(ctx, `知律 · KeepPace · ${info.name}手记`, 52, 52, "rgba(255,255,255,0.14)", "#f5faf6");
+  const period = periodLabel(from, to);
+  drawHeader(ctx, cx, 48, "阶段手记", `${period} · ${info.name}`, t, /\d/.test(period) ? 0.12 : 0.3);
 
-  ctx.fillStyle = "rgba(245,250,246,0.82)";
-  ctx.font = `500 18px ${SERIF}`;
-  ctx.textAlign = "left";
-  ctx.fillText(story.lead, 52, 134, W - 104);
+  // Cover plate
+  const px = 52;
+  const py = 108;
+  const pw = W - 104;
+  const ph = 260;
+  beginPlate(ctx, px, py, pw, ph, t);
+  drawSprigs(ctx, px, py, t, [-18, 270, 36, 238, 124, 204, 14, 32, 1.0, false], [452, -10, 432, 26, 384, 50, 7, 17, 0.85, true]);
+  ctx.restore();
 
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `700 66px ${SERIF}`;
-  const figW = Math.min(350, ctx.measureText(figure).width);
-  ctx.fillText(figure, 50, 214, 350);
+  fillTracked(ctx, story.lead, cx, py + 82, setText(ctx, 400, 15, t.ink2, "center", SERIF, 0.06));
+  drawFigure(ctx, valueText(story.value, metric === "sleep" || metric === "rhr" ? 1 : 2), story.unit, cx, py + 170, 84, pw - 48, t);
+  setText(ctx, 400, 12.5, t.muted);
+  ctx.fillText(rangeLabel(from, to), cx, py + 204);
 
-  ctx.fillStyle = "rgba(255,255,255,0.86)";
-  ctx.font = `600 19px ${SANS}`;
-  ctx.fillText(story.unit, 62 + figW, 212);
-
-  const period = (from === to ? from : `${from}  —  ${to}`).replaceAll("-", ".");
-  ctx.fillStyle = "rgba(255,255,255,0.68)";
-  ctx.font = `500 12px ${SANS}`;
-  ctx.fillText(period, 52, 254);
-
-  // Narrative story
-  ctx.fillStyle = t.ink;
-  ctx.font = `600 20px ${SERIF}`;
-  ctx.textAlign = "left";
-  ctx.fillText(story.story, 32, 322, W - 64);
-
-  // Trend chart card
-  const cardX = 28;
-  const cardY = 348;
-  const cardW = W - 56;
-  const cardH = caption ? 210 : 244;
-  ctx.fillStyle = t.cardBg;
-  ctx.strokeStyle = t.cardBorder;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(cardX, cardY, cardW, cardH, 18);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = t.ink;
-  ctx.font = `600 13.5px ${SANS}`;
-  ctx.fillText(`${info.name}趋势 · ${info.unit}`, cardX + 20, cardY + 28);
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 12.5px ${SANS}`;
-  ctx.textAlign = "right";
-  ctx.fillText(story.note, cardX + cardW - 20, cardY + 28);
-
-  const trend = posterTrend(readings, from) as {
-    points: Array<{ day: number; value: number; gapBefore?: boolean }>;
-  };
+  // Trend line under the plate
+  const trend = posterTrend(readings, from) as { points: Array<{ day: number; value: number; gapBefore?: boolean }> };
   const pts = trend.points;
-  const minVal = Math.min(...pts.map((p) => p.value));
-  const maxVal = Math.max(...pts.map((p) => p.value));
-  const pad = Math.max((maxVal - minVal) * 0.16, metric === "weight" || metric === "walking" ? 0.1 : 1);
-  const tick = 10 ** Math.floor(Math.log10(pad));
-  const low = Math.max(0, Math.floor((minVal - pad) / tick) * tick);
-  const high = Math.ceil((maxVal + pad) / tick) * tick;
+  const top = py + ph + 30;
+  const bottom = top + 96;
   const span = (Date.parse(to) - Date.parse(from)) / DAY_MS;
-
-  const left = cardX + 64;
-  const right = cardX + cardW - 22;
-  const top = cardY + 52;
-  const bottom = cardY + cardH - 36;
-  const x = (d: number) => (span ? left + ((right - left) * d) / span : (left + right) / 2);
-  const y = (v: number) => bottom - ((v - low) / Math.max(0.001, high - low)) * (bottom - top);
-
-  for (const bound of [high, (high + low) / 2, low]) {
-    ctx.fillStyle = t.gridLine;
-    ctx.fillRect(left, y(bound), right - left, 0.7);
-    ctx.fillStyle = t.muted;
-    ctx.font = `500 11px ${SANS}`;
-    ctx.textAlign = "right";
-    ctx.fillText(valueText(bound, metric === "weight" ? 1 : 0), left - 10, y(bound) + 4, 48);
-  }
-
+  const values = pts.map((p) => p.value);
+  let low = Math.min(...values);
+  let high = Math.max(...values);
+  const pad = Math.max((high - low) * 0.12, Math.abs(high) * 0.02, 0.1);
+  low -= pad;
+  high += pad;
+  const x = (d: number) => (span ? px + (pw * d) / span : cx);
+  const y = (v: number) => bottom - 4 - ((v - low) / (high - low)) * (bottom - top - 8);
   const xy: Array<[number, number]> = pts.map((p) => [x(p.day), y(p.value)]);
+
   if (xy.length > 1) {
     const spans = cubicSpans(xy, Boolean(pts[1]?.gapBefore), Boolean(pts.at(-1)?.gapBefore));
+    const area = new Path2D();
     const solid = new Path2D();
     const dashed = new Path2D();
-    let prevPath: Path2D | null = null;
+    area.moveTo(xy[0][0], xy[0][1]);
+    let prev: Path2D | null = null;
     spans.forEach((seg, i) => {
+      area.bezierCurveTo(seg[0], seg[1], seg[2], seg[3], seg[4], seg[5]);
       const target = pts[i + 1].gapBefore ? dashed : solid;
-      if (target !== prevPath) target.moveTo(xy[i][0], xy[i][1]);
+      if (target !== prev) target.moveTo(xy[i][0], xy[i][1]);
       target.bezierCurveTo(seg[0], seg[1], seg[2], seg[3], seg[4], seg[5]);
-      prevPath = target;
+      prev = target;
     });
+    area.lineTo(xy.at(-1)![0], bottom);
+    area.lineTo(xy[0][0], bottom);
+    area.closePath();
+    ctx.fillStyle = t.plate;
+    ctx.fill(area);
+
+    if (metric === "steps" && goal > low && goal < high) {
+      ctx.save();
+      ctx.strokeStyle = t.guide;
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([1, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, y(goal));
+      ctx.lineTo(px + pw, y(goal));
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.strokeStyle = t.accent;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 1.2;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.stroke(solid);
-
-    ctx.setLineDash([4, 4]);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
     ctx.globalAlpha = 0.6;
     ctx.stroke(dashed);
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-  }
-
-  ctx.fillStyle = t.accent;
-  for (let i = 0; i < xy.length; i++) {
-    if (xy.length > 1 && !pts[i].gapBefore && !pts[i + 1]?.gapBefore && i !== 0 && i !== xy.length - 1) continue;
+    ctx.restore();
+  } else if (xy.length === 1) {
+    ctx.fillStyle = t.accent;
     ctx.beginPath();
-    ctx.arc(xy[i][0], xy[i][1], 3, 0, Math.PI * 2);
+    ctx.arc(xy[0][0], xy[0][1], 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 11px ${SANS}`;
-  ctx.textAlign = span ? "left" : "center";
-  ctx.fillText(monthDay(from), span ? left : x(0), bottom + 20);
+  setText(ctx, 400, 11.5, t.muted, span ? "left" : "center");
+  ctx.fillText(shortDate(from), span ? px : cx, bottom + 18);
   if (span) {
     ctx.textAlign = "right";
-    ctx.fillText(monthDay(to), right, bottom + 20);
+    ctx.fillText(shortDate(to), px + pw, bottom + 18);
   }
 
-  if (caption) {
-    drawCaptionBlock(ctx, caption, 32, 578, W - 64, t);
-  }
+  // One-line story
+  setText(ctx, 400, 14.5, t.ink2);
+  wrapLines(ctx, story.story, pw, 2).forEach((line, i) => ctx.fillText(line, cx, bottom + 52 + i * 26));
 
-  // Footer
-  ctx.fillStyle = t.gridLine;
-  ctx.fillRect(28, 628, W - 56, 1);
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 12px ${SANS}`;
-  ctx.textAlign = "left";
-  ctx.fillText(`共 ${readings.length} 天记录 · Keep Suite`, 28, 654);
-  ctx.fillStyle = t.ink;
-  ctx.font = `700 14px ${SERIF}`;
-  ctx.textAlign = "right";
-  ctx.fillText("知律 · KeepPace", W - 28, 654);
+  drawCaption(ctx, caption, cx, H - 38 - 30 - 28, pw, t);
+  drawLockup(ctx, cx, H - 38 - 30, 28, 30, t, wordmark);
   return true;
 }
+
+/* ── 路线手记 (1080×1350) ── */
 
 function drawRoutePoster(
   canvas: HTMLCanvasElement,
   record: WorkoutRecord,
   route: RouteData,
   caption: string,
-  t: PosterThemeTokens,
-  photo: HTMLImageElement | null,
+  t: PosterTokens,
+  wordmark: HTMLImageElement | null,
 ) {
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return;
-  ctx.setTransform(2, 0, 0, 2, 0, 0);
-
   const W = 540;
   const H = 675;
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, t.bg0);
-  bg.addColorStop(0.55, t.bg1);
-  bg.addColorStop(1, t.bg2);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
+  const cx = W / 2;
+  const ctx = preparePoster(canvas, W, H, t);
+  if (!ctx) return;
 
   const { title } = workoutDisplay(record) as { title: string };
+  const month = Number(record.date.slice(5, 7));
+  const day = Number(record.date.slice(8, 10));
+  const weekday = WEEKDAYS[new Date(`${record.date}T12:00:00Z`).getUTCDay()];
+  const part = dayPart(record.start);
+  drawHeader(ctx, cx, 48, "路线手记", `${month}月${day}日 · 周${weekday}${part ? ` · ${part}` : ""}`, t, 0.2);
+
+  const titleSize = fitSize(ctx, title, 500, 22, W - 104);
+  fillTracked(ctx, title, cx, 124, setText(ctx, 500, titleSize, t.ink, "center", SERIF, 0.08));
+
+  // Map plate
+  const px = 52;
+  const py = 146;
+  const pw = W - 104;
+  const ph = 228;
+  beginPlate(ctx, px, py, pw, ph, t);
+  // Bottom-right only: the corners left free hold the north mark and the scale bar.
+  drawSprigs(ctx, px, py, t, [454, 246, 416, 224, 356, 204, 10, 24, 1.0, false], [460, 250, 448, 236, 424, 226, 3, 10, 0.85, true]);
+
+  const geom = routeGeometry(route.points, pw, ph) as {
+    positions: Array<{ x: number; y: number }>;
+    paths: Array<Array<{ x: number; y: number }>>;
+    scaleMeters: number;
+    scalePixels: number;
+  };
+  ctx.translate(px, py);
+  ctx.strokeStyle = t.accent;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const seg of geom.paths) {
+    if (seg.length < 2) continue;
+    ctx.beginPath();
+    seg.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+  }
+
+  // Kilometre marks along the track
+  const points = route.points;
+  const lastDistance = points.at(-1)?.distance;
+  if (typeof lastDistance === "number" && lastDistance >= 1000) {
+    const km = Math.floor(lastDistance / 1000);
+    const step = Math.max(1, Math.ceil(km / 12));
+    setText(ctx, 400, 10.5, t.muted);
+    ctx.textBaseline = "middle";
+    // Push each label outward from the track's centre so it sits beside the line, not on it.
+    const mid = geom.positions.reduce((acc, p) => ({ x: acc.x + p.x, y: acc.y + p.y }), { x: 0, y: 0 });
+    const ox = mid.x / geom.positions.length;
+    const oy = mid.y / geom.positions.length;
+    let next = step;
+    points.forEach((point, i) => {
+      if (next > km || typeof point.distance !== "number" || point.distance < next * 1000) return;
+      const pos = geom.positions[i];
+      const len = Math.hypot(pos.x - ox, pos.y - oy) || 1;
+      ctx.fillText(String(next), pos.x + ((pos.x - ox) / len) * 11, pos.y + ((pos.y - oy) / len) * 11);
+      next += step;
+    });
+    ctx.textBaseline = "alphabetic";
+  }
+
+  const start = geom.positions[0];
+  const end = geom.positions.at(-1);
+  if (end && start && Math.hypot(end.x - start.x, end.y - start.y) > 12) {
+    ctx.fillStyle = t.accent;
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (start) {
+    ctx.fillStyle = t.ground;
+    ctx.strokeStyle = t.accent;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(start.x, start.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // North mark & scale bar
+  ctx.strokeStyle = t.muted;
+  ctx.fillStyle = t.muted;
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(pw - 18, 28);
+  ctx.lineTo(pw - 18, 14);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(pw - 18, 9);
+  ctx.lineTo(pw - 21.5, 16);
+  ctx.lineTo(pw - 14.5, 16);
+  ctx.closePath();
+  ctx.fill();
+  setText(ctx, 400, 10, t.muted);
+  ctx.fillText("北", pw - 18, 41);
+  if (geom.scalePixels > 0) {
+    ctx.beginPath();
+    ctx.moveTo(16, ph - 18);
+    ctx.lineTo(16, ph - 14);
+    ctx.lineTo(16 + geom.scalePixels, ph - 14);
+    ctx.lineTo(16 + geom.scalePixels, ph - 18);
+    ctx.stroke();
+    setText(ctx, 400, 10, t.muted, "left");
+    ctx.fillText(
+      geom.scaleMeters >= 1000 ? `${valueText(geom.scaleMeters / 1000, 1)} km` : `${valueText(geom.scaleMeters, 0)} m`,
+      16,
+      ph - 22,
+    );
+  }
+  ctx.restore();
+
+  // Figure
   const distKm =
     typeof record.distanceKm === "number" && record.distanceKm > 0
       ? record.distanceKm
       : route.distanceMeters && route.distanceMeters > 0
       ? route.distanceMeters / 1000
       : null;
-
-  drawHeroBackdrop(ctx, 28, 28, W - 56, 206, 22, t, photo);
-  drawPill(
-    ctx,
-    `知律 · 运动路线手记 · ${record.date.replaceAll("-", ".")}`,
-    50,
-    48,
-    "rgba(255,255,255,0.14)",
-    "#f5faf6",
-  );
-
-  ctx.fillStyle = "rgba(245,250,246,0.9)";
-  ctx.font = `600 22px ${SERIF}`;
-  ctx.textAlign = "left";
-  ctx.fillText(title, 50, 114, W - 100);
-
+  const secs = record.activeSeconds ?? record.elapsedSeconds ?? null;
   if (distKm !== null) {
-    const fig = valueText(distKm, 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = `700 66px ${SERIF}`;
-    const fw = Math.min(320, ctx.measureText(fig).width);
-    ctx.fillText(fig, 48, 192, 320);
-    ctx.fillStyle = "rgba(255,255,255,0.84)";
-    ctx.font = `600 20px ${SANS}`;
-    ctx.fillText("km", 60 + fw, 190);
+    drawFigure(ctx, valueText(distKm, 2), "公里", cx, py + ph + 78, 64, pw, t);
   } else {
-    ctx.fillStyle = "#ffffff";
-    ctx.font = `700 44px ${SERIF}`;
-    const secs = record.activeSeconds ?? record.elapsedSeconds ?? 0;
-    const mins = Math.round(secs / 60);
-    ctx.fillText(`${mins} 分钟`, 48, 186);
+    drawFigure(ctx, String(Math.round((secs ?? 0) / 60)), "分钟", cx, py + ph + 78, 64, pw, t);
   }
 
-  // Cartographic route panel
-  const mapX = 28;
-  const mapY = 252;
-  const mapW = W - 56;
-  const mapH = caption ? 222 : 258;
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(mapX, mapY, mapW, mapH, 18);
-  ctx.fillStyle = t.cardBg;
-  ctx.fill();
-  ctx.clip();
-
-  // Grid
-  ctx.strokeStyle = t.gridLine;
-  ctx.lineWidth = 0.7;
-  for (let gx = mapX + 34; gx < mapX + mapW; gx += 34) {
-    ctx.beginPath();
-    ctx.moveTo(gx, mapY);
-    ctx.lineTo(gx, mapY + mapH);
-    ctx.stroke();
-  }
-  for (let gy = mapY + 34; gy < mapY + mapH; gy += 34) {
-    ctx.beginPath();
-    ctx.moveTo(mapX, gy);
-    ctx.lineTo(mapX + mapW, gy);
-    ctx.stroke();
-  }
-
-  const geom = routeGeometry(route.points, mapW, mapH) as {
-    positions: Array<{ x: number; y: number }>;
-    paths: Array<Array<{ x: number; y: number }>>;
-    scaleMeters: number;
-    scalePixels: number;
-  };
-
-  for (const seg of geom.paths) {
-    if (seg.length < 2) continue;
-    ctx.beginPath();
-    seg.forEach((p, idx) =>
-      idx === 0 ? ctx.moveTo(mapX + p.x, mapY + p.y) : ctx.lineTo(mapX + p.x, mapY + p.y),
-    );
-    ctx.strokeStyle = t.accentGlow;
-    ctx.lineWidth = 9;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.stroke();
-
-    ctx.strokeStyle = t.accent;
-    ctx.lineWidth = 3.4;
-    ctx.stroke();
+  // Stats row: duration · pace · heart rate
+  const stats = [
+    typeof secs === "number" && secs > 0 && distKm !== null ? clockDuration(secs) : "",
+    record.averagePaceSecondsPerKm && record.averagePaceSecondsPerKm > 0 ? `${formatPace(record.averagePaceSecondsPerKm)} /km` : "",
+    typeof record.averageHeartRate === "number"
+      ? `${Math.round(record.averageHeartRate)} bpm`
+      : typeof record.calories === "number"
+      ? `${Math.round(record.calories)} kcal`
+      : "",
+  ].filter(Boolean);
+  if (stats.length) {
+    setText(ctx, 400, 15, t.ink2, "left");
+    const widths = stats.map((s) => ctx.measureText(s).width);
+    const total = widths.reduce((a, b) => a + b, 0) + 32 * stats.length;
+    let sx = cx - total / 2;
+    const sy = py + ph + 110;
+    stats.forEach((s, i) => {
+      if (i) {
+        ctx.fillStyle = t.divider;
+        ctx.fillRect(sx, sy - 13, 0.5, 17);
+        ctx.fillStyle = t.ink2;
+      }
+      ctx.fillText(s, sx + 16, sy);
+      sx += widths[i] + 32;
+    });
   }
 
-  const start = geom.positions[0];
-  const end = geom.positions.at(-1);
-  if (start && end) {
-    for (const [pt, fill, glyph] of [
-      [start, "#3d7a55", "起"],
-      [end, "#c97a4b", "终"],
-    ] as const) {
-      ctx.beginPath();
-      ctx.arc(mapX + pt.x, mapY + pt.y, 9, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#ffffff";
-      ctx.stroke();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = `700 8.5px ${SANS}`;
-      ctx.textAlign = "center";
-      ctx.fillText(glyph, mapX + pt.x, mapY + pt.y + 3);
-    }
-  }
-
-  // Scale bar & North mark
-  const sx = mapX + 18;
-  const sy = mapY + mapH - 18;
-  ctx.strokeStyle = t.muted;
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(sx, sy - 4);
-  ctx.lineTo(sx, sy);
-  ctx.lineTo(sx + geom.scalePixels, sy);
-  ctx.lineTo(sx + geom.scalePixels, sy - 4);
-  ctx.stroke();
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 10px ${SANS}`;
-  ctx.textAlign = "left";
-  ctx.fillText(
-    geom.scaleMeters >= 1000
-      ? `${valueText(geom.scaleMeters / 1000, 1)} km`
-      : `${valueText(geom.scaleMeters, 0)} m`,
-    sx,
-    sy - 7,
-  );
-  ctx.textAlign = "right";
-  ctx.fillText("N ↑", mapX + mapW - 16, mapY + 22);
-  ctx.restore();
-
-  ctx.strokeStyle = t.cardBorder;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(mapX, mapY, mapW, mapH, 18);
-  ctx.stroke();
-
-  // Metrics strip
-  const statsY = mapY + mapH + 16;
-  const secs = record.activeSeconds ?? record.elapsedSeconds;
-  const durStr =
-    typeof secs === "number" && secs > 0
-      ? secs >= 3600
-        ? `${Math.floor(secs / 3600)}h ${Math.round((secs % 3600) / 60)}m`
-        : Math.round(secs % 60) === 0
-        ? `${Math.floor(secs / 60)} 分钟`
-        : `${Math.floor(secs / 60)}分${Math.round(secs % 60)}秒`
-      : "—";
-
-  const cols: Array<[string, string]> = [
-    ["有效时长", durStr],
-    [
-      "平均配速",
-      record.averagePaceSecondsPerKm && record.averagePaceSecondsPerKm > 0
-        ? `${formatPace(record.averagePaceSecondsPerKm)} /km`
-        : "—",
-    ],
-    [
-      "平均心率",
-      typeof record.averageHeartRate === "number"
-        ? `${Math.round(record.averageHeartRate)} bpm`
-        : typeof record.calories === "number"
-        ? `${Math.round(record.calories)} kcal`
-        : "—",
-    ],
-  ];
-
-  const colW = (W - 56 - 20) / 3;
-  cols.forEach(([label, val], idx) => {
-    const cx = 28 + idx * (colW + 10);
-    ctx.fillStyle = t.cardBg;
-    ctx.strokeStyle = t.cardBorder;
-    ctx.beginPath();
-    ctx.roundRect(cx, statsY, colW, 66, 14);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = t.muted;
-    ctx.font = `500 11px ${SANS}`;
-    ctx.textAlign = "left";
-    ctx.fillText(label, cx + 14, statsY + 24);
-    ctx.fillStyle = t.ink;
-    ctx.font = `700 18px ${SERIF}`;
-    ctx.fillText(val, cx + 14, statsY + 50, colW - 24);
-  });
-
-  if (caption) {
-    drawCaptionBlock(ctx, caption, 32, 578, W - 64, t);
-  }
-
-  ctx.fillStyle = t.gridLine;
-  ctx.fillRect(28, 628, W - 56, 1);
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 12px ${SANS}`;
-  ctx.textAlign = "left";
-  ctx.fillText(`${fmtClock(record.start)} – ${fmtClock(record.end)} · Keep Suite`, 28, 654);
-  ctx.fillStyle = t.ink;
-  ctx.font = `700 14px ${SERIF}`;
-  ctx.textAlign = "right";
-  ctx.fillText("知律 · KeepPace", W - 28, 654);
+  drawCaption(ctx, caption, cx, H - 38 - 30 - 28, pw, t);
+  drawLockup(ctx, cx, H - 38 - 30, 28, 30, t, wordmark);
 }
+
+/* ── 年度步履 (1600×1000) ── */
 
 function drawHeatmapPoster(
   canvas: HTMLCanvasElement,
@@ -661,18 +686,14 @@ function drawHeatmapPoster(
   metric: string,
   scope: string,
   caption: string,
-  t: PosterThemeTokens,
-  photo: HTMLImageElement | null,
+  t: PosterTokens,
+  wordmark: HTMLImageElement | null,
 ) {
   const grid = buildHeatmapGrid(dashboard, metric, scope) as unknown as {
     metric: string;
-    scope: string;
     scopeLabel: string;
-    startDate: string;
-    endDate: string;
     info: {
       name: string;
-      description: string;
       heroLead: string;
       formatTotal: (v: number) => { number: string; unit: string };
       formatAvg: (v: number) => string;
@@ -682,7 +703,6 @@ function drawHeatmapPoster(
     months: Array<{ weekIndex: number; label: string }>;
     stats: {
       recordedDays: number;
-      activeDays: number;
       total: number;
       average: number | null;
       maxDay: { date: string; value: number } | null;
@@ -691,195 +711,111 @@ function drawHeatmapPoster(
   };
   if (!grid.stats.recordedDays) return false;
 
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return false;
-  ctx.setTransform(2, 0, 0, 2, 0, 0);
-
   const W = 800;
   const H = 500;
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, t.bg0);
-  bg.addColorStop(0.55, t.bg1);
-  bg.addColorStop(1, t.bg2);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
+  const cx = W / 2;
+  const ctx = preparePoster(canvas, W, H, t);
+  if (!ctx) return false;
   const { info, stats } = grid;
-  const period = `${grid.startDate.replaceAll("-", ".")}  —  ${grid.endDate.replaceAll("-", ".")}`;
+
+  drawHeader(ctx, cx, 46, "年度手记", `${grid.scopeLabel} · ${info.name}`, t);
+
+  // Lead + figure on one line
   const isSleep = grid.metric === "sleep";
-  const heroFigure = isSleep
-    ? valueText((stats.average ?? 0) / 60, 1)
-    : info.formatTotal(stats.total).number;
-  const heroUnit = isSleep ? "小时" : info.formatTotal(stats.total).unit;
+  const figure = isSleep ? valueText((stats.average ?? 0) / 60, 1) : info.formatTotal(stats.total).number;
+  const unit = isSleep ? "小时" : info.formatTotal(stats.total).unit;
+  ctx.letterSpacing = "0px";
+  ctx.font = `400 15px ${SERIF}`;
+  const lw = ctx.measureText(info.heroLead).width;
+  const uw = ctx.measureText(unit).width;
+  ctx.font = `300 52px ${SERIF}`;
+  const fw = ctx.measureText(figure).width;
+  let lx = cx - (lw + 12 + fw + 8 + uw) / 2;
+  const base = 144;
+  setText(ctx, 400, 15, t.ink2, "left");
+  ctx.fillText(info.heroLead, lx, base);
+  lx += lw + 12;
+  setText(ctx, 300, 52, t.ink, "left", SERIF, -0.02);
+  ctx.fillText(figure, lx, base);
+  lx += fw + 8;
+  setText(ctx, 400, 15, t.accent, "left");
+  ctx.fillText(unit, lx, base);
 
-  // Hero Banner
-  drawHeroBackdrop(ctx, 28, 22, W - 56, 134, 20, t, photo);
-  drawPill(ctx, `知律 · 年度热力图 · ${grid.scopeLabel}`, 50, 40, "rgba(255,255,255,0.14)", "#f5faf6");
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `700 30px ${SERIF}`;
-  ctx.textAlign = "left";
-  ctx.fillText(`我的年度${info.name}`, 50, 108, 380);
-  ctx.fillStyle = "rgba(255,255,255,0.72)";
-  ctx.font = `500 12px ${SANS}`;
-  ctx.fillText(period, 50, 134);
-
-  ctx.fillStyle = "rgba(255,255,255,0.78)";
-  ctx.font = `500 12.5px ${SANS}`;
-  ctx.textAlign = "right";
-  ctx.fillText(info.heroLead, W - 50, 62, 260);
-
-  ctx.fillStyle = "rgba(255,255,255,0.88)";
-  ctx.font = `600 16px ${SANS}`;
-  const unitW = Math.min(80, ctx.measureText(heroUnit).width);
-  ctx.fillText(heroUnit, W - 50, 124);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `700 50px ${SERIF}`;
-  ctx.fillText(heroFigure, W - 58 - unitW, 126, 310);
-
-  // Heatmap Card
-  const cardX = 28;
-  const cardY = 172;
-  const cardW = W - 56;
-  const cardH = 166;
-  ctx.fillStyle = t.cardBg;
-  ctx.strokeStyle = t.cardBorder;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(cardX, cardY, cardW, cardH, 16);
-  ctx.fill();
-  ctx.stroke();
+  // Heatmap plate
+  const px = 56;
+  const py = 168;
+  const pw = W - 112;
+  const ph = 156;
+  beginPlate(ctx, px, py, pw, ph, t);
+  drawSprigs(ctx, px, py, t, [-14, 176, 30, 146, 92, 118, 12, 26, 1.0, false], [700, -8, 682, 20, 642, 34, 6, 14, 0.85, true]);
+  ctx.restore();
 
   const cols = Math.max(1, grid.weeks.length);
-  const gridX = 68;
-  const gridY = 204;
-  const maxGridW = cardX + cardW - 18 - gridX;
-  const step = Math.min(12.6, maxGridW / cols);
-  const gap = Math.max(1.8, step * 0.2);
-  const cellSize = step - gap;
-  const radius = Math.min(2.6, cellSize * 0.26);
-
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 10px ${SANS}`;
-  ctx.textAlign = "left";
-  for (const m of grid.months) {
-    ctx.fillText(m.label, gridX + m.weekIndex * step, gridY - 9, 40);
-  }
+  const step = Math.min(12, (pw - 40) / cols);
+  const cell = step - 2;
+  const labelW = 16;
+  const blockW = labelW + cols * step - 2;
+  const gx = px + (pw - blockW) / 2 + labelW;
+  const gy = py + (ph - (16 + 7 * step - 2)) / 2 + 16;
+  setText(ctx, 400, 9, t.muted, "left");
+  for (const m of grid.months) ctx.fillText(m.label, gx + m.weekIndex * step, gy - 7);
   ctx.textAlign = "right";
-  for (const [row, label] of [
-    [0, "一"],
-    [2, "三"],
-    [4, "五"],
-  ] as const) {
-    ctx.fillText(label, gridX - 10, gridY + row * step + cellSize * 0.82, 20);
+  for (const [row, label] of [[0, "一"], [2, "三"], [4, "五"], [6, "日"]] as const) {
+    ctx.fillText(label, gx - 5, gy + row * step + cell * 0.85);
   }
-
   grid.weeks.forEach((week, col) => {
-    week.forEach((cell, row) => {
-      if (!cell.inRange) return;
-      ctx.fillStyle = t.heat[Math.max(0, Math.min(4, cell.level))] ?? t.heat[0];
+    week.forEach((c, row) => {
+      if (!c.inRange) return;
+      ctx.fillStyle = t.heat[Math.max(0, Math.min(4, c.level))];
       ctx.beginPath();
-      ctx.roundRect(gridX + col * step, gridY + row * step, cellSize, cellSize, radius);
+      ctx.roundRect(gx + col * step, gy + row * step, cell, cell, 1.5);
       ctx.fill();
     });
   });
 
-  // Legend
-  const legendY = cardY + cardH - 16;
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 11px ${SANS}`;
-  ctx.textAlign = "left";
-  ctx.fillText(`${info.description} · 活跃 ${stats.activeDays} 天`, cardX + 18, legendY, 440);
+  const facts = [
+    stats.average !== null ? `日均 ${info.formatAvg(stats.average)}` : "",
+    stats.maxDay ? `单日最高 ${info.formatValue(stats.maxDay.value)}（${monthDay(stats.maxDay.date)}）` : "",
+    stats.longestStreak ? `最长连续 ${stats.longestStreak} 天` : "",
+  ].filter(Boolean);
+  setText(ctx, 400, 13, t.ink2);
+  ctx.fillText(facts.join(" · "), cx, py + ph + 28, pw);
 
-  const sw = 9.5;
-  const sg = 3.5;
-  const rightEdge = cardX + cardW - 18;
-  ctx.textAlign = "right";
-  ctx.fillText("高", rightEdge, legendY);
-  const swEnd = rightEdge - 16;
-  t.heat.forEach((fill, idx) => {
-    const sx = swEnd - (t.heat.length - idx) * (sw + sg);
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.roundRect(sx, legendY - 8.5, sw, sw, 2.2);
-    ctx.fill();
-  });
-  ctx.fillStyle = t.muted;
-  ctx.fillText("低", swEnd - t.heat.length * (sw + sg) - 5, legendY);
-
-  // 4 Stat Cards
-  const statsY = 352;
-  const statCols: Array<[string, string, string]> = [
-    ["记录天数", `${stats.recordedDays} 天`, `活跃 ${stats.activeDays} 天`],
-    ["日均", stats.average !== null ? info.formatAvg(stats.average) : "—", "按已记录日期统计"],
-    [
-      "单日最高",
-      stats.maxDay ? info.formatValue(stats.maxDay.value) : "—",
-      stats.maxDay ? monthDay(stats.maxDay.date) : "—",
-    ],
-    ["最长连续", `${stats.longestStreak} 天`, "连续活跃天数"],
-  ];
-  const statW = (W - 56 - 30) / 4;
-  statCols.forEach(([label, val, sub], idx) => {
-    const sx = 28 + idx * (statW + 10);
-    ctx.fillStyle = t.cardBg;
-    ctx.strokeStyle = t.cardBorder;
-    ctx.beginPath();
-    ctx.roundRect(sx, statsY, statW, caption ? 66 : 82, 14);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = t.muted;
-    ctx.font = `500 10.5px ${SANS}`;
-    ctx.textAlign = "left";
-    ctx.fillText(label, sx + 14, statsY + 20, statW - 24);
-    ctx.fillStyle = t.ink;
-    ctx.font = `700 18px ${SERIF}`;
-    ctx.fillText(val, sx + 14, statsY + 44, statW - 24);
-    if (!caption) {
-      ctx.fillStyle = t.muted;
-      ctx.font = `500 10px ${SANS}`;
-      ctx.fillText(sub, sx + 14, statsY + 64, statW - 24);
-    }
-  });
-
-  if (caption) {
-    ctx.fillStyle = t.gold;
-    ctx.beginPath();
-    ctx.roundRect(28, 428, 3, 20, 2);
-    ctx.fill();
-    ctx.fillStyle = t.ink;
-    ctx.font = `500 14px ${SERIF}`;
-    ctx.textAlign = "left";
-    ctx.fillText(caption, 40, 443, W - 70);
-  }
-
-  // Footer
-  ctx.fillStyle = t.gridLine;
-  ctx.fillRect(28, 462, W - 56, 1);
-  ctx.fillStyle = t.muted;
-  ctx.font = `500 11.5px ${SANS}`;
-  ctx.textAlign = "left";
-  ctx.fillText(`共 ${stats.recordedDays} 天记录 · Keep Suite`, 28, 484);
-  ctx.fillStyle = t.ink;
-  ctx.font = `700 14px ${SERIF}`;
-  ctx.textAlign = "right";
-  ctx.fillText("知律 · KeepPace", W - 28, 484);
+  drawCaption(ctx, caption, cx, H - 30 - 28 - 22, pw, t);
+  drawLockup(ctx, cx, H - 30 - 28, 26, 28, t, wordmark);
   return true;
 }
 
-let cachedPhotoPromise: Promise<HTMLImageElement | null> | null = null;
-function loadPosterLandscape(): Promise<HTMLImageElement | null> {
-  if (!cachedPhotoPromise) {
-    const img = new Image();
-    img.src = "/share-landscape.webp";
-    cachedPhotoPromise = img
-      .decode()
-      .then(() => img)
-      .catch(() => null);
+/* ── Assets: bundled serif + the suite's SVG wordmarks ── */
+
+interface PosterAssets {
+  wordmarks: Partial<Record<ResolvedTheme, HTMLImageElement>>;
+}
+
+function loadImage(src: string) {
+  const img = new Image();
+  img.decoding = "async";
+  img.src = src;
+  return img.decode().then(() => img).catch(() => null);
+}
+
+let assetsPromise: Promise<PosterAssets> | null = null;
+function loadPosterAssets(): Promise<PosterAssets> {
+  if (!assetsPromise) {
+    const face = new FontFace(POSTER_FONT, `url(${posterSerifUrl}) format("woff2")`, { weight: "300 600" });
+    const font = face
+      .load()
+      .then((loaded) => {
+        document.fonts.add(loaded);
+      })
+      .catch(() => undefined);
+    assetsPromise = Promise.all([
+      font,
+      loadImage(getWordmarkSrc("keeppace", "light")),
+      loadImage(getWordmarkSrc("keeppace", "dark")),
+    ]).then(([, light, dark]) => ({ wordmarks: { light: light ?? undefined, dark: dark ?? undefined } }));
   }
-  return cachedPhotoPromise;
+  return assetsPromise;
 }
 
 export function SharePosterSheet({
@@ -887,7 +823,6 @@ export function SharePosterSheet({
   dashboard,
   defaultRange,
   theme,
-  palette,
   isMobile,
   onClose,
   onToast,
@@ -898,7 +833,7 @@ export function SharePosterSheet({
   const [to, setTo] = useState(defaultRange.to);
   const [scope, setScope] = useState("rolling");
   const [caption, setCaption] = useState("");
-  const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
+  const [assets, setAssets] = useState<PosterAssets | null>(null);
   const [hasContent, setHasContent] = useState(true);
   const [savedPath, setSavedPath] = useState("");
   const [saving, setSaving] = useState(false);
@@ -911,8 +846,8 @@ export function SharePosterSheet({
   );
 
   useEffect(() => {
-    void loadPosterLandscape().then(setPhoto);
-  }, []);
+    if (request) void loadPosterAssets().then(setAssets);
+  }, [request]);
 
   useEffect(() => {
     if (!request) return;
@@ -931,43 +866,26 @@ export function SharePosterSheet({
 
   const isHeatmap = request?.kind === "heatmap";
   const canvasW = isHeatmap ? 1600 : 1080;
-  const canvasH = isHeatmap ? 1000 : 1350;
+  const canvasH = isHeatmap ? 1000 : request?.kind === "trend" ? 1440 : 1350;
 
   useEffect(() => {
-    if (!request || !dashboard || !canvasRef.current) return;
-    const t = getPosterTokens(posterTheme, palette);
+    if (!request || !dashboard || !canvasRef.current || !assets) return;
+    const t = POSTER_TOKENS[posterTheme];
+    const wordmark = assets.wordmarks[posterTheme] ?? null;
     if (request.kind === "trend") {
       const activeFrom = from || request.from || defaultRange.from;
       const activeTo = to || request.to || defaultRange.to;
       const ok =
         Boolean(activeFrom && activeTo && activeFrom <= activeTo) &&
-        drawTrendPoster(
-          canvasRef.current,
-          dashboard,
-          metric,
-          activeFrom,
-          activeTo,
-          caption.trim(),
-          t,
-          photo,
-        );
+        drawTrendPoster(canvasRef.current, dashboard, metric, activeFrom, activeTo, caption.trim(), t, wordmark);
       setHasContent(ok);
     } else if (request.kind === "route") {
-      drawRoutePoster(canvasRef.current, request.workout, request.route, caption.trim(), t, photo);
+      drawRoutePoster(canvasRef.current, request.workout, request.route, caption.trim(), t, wordmark);
       setHasContent(true);
     } else if (request.kind === "heatmap") {
-      const ok = drawHeatmapPoster(
-        canvasRef.current,
-        dashboard,
-        metric,
-        scope,
-        caption.trim(),
-        t,
-        photo,
-      );
-      setHasContent(ok);
+      setHasContent(drawHeatmapPoster(canvasRef.current, dashboard, metric, scope, caption.trim(), t, wordmark));
     }
-  }, [request, dashboard, posterTheme, palette, metric, from, to, scope, caption, photo, canvasW, canvasH, defaultRange.from, defaultRange.to]);
+  }, [request, dashboard, posterTheme, metric, from, to, scope, caption, assets, canvasW, canvasH, defaultRange.from, defaultRange.to]);
 
   if (!request || !dashboard) return null;
 
@@ -975,8 +893,8 @@ export function SharePosterSheet({
     request.kind === "route"
       ? "分享路线手记（1080×1350）"
       : request.kind === "heatmap"
-      ? "分享年度热力图（1600×1000）"
-      : "分享阶段手记（1080×1350）";
+      ? "分享年度手记（1600×1000）"
+      : "分享阶段手记（1080×1440）";
 
   const suggestedFileName =
     request.kind === "route"
@@ -1031,6 +949,30 @@ export function SharePosterSheet({
     }
   };
 
+  const themeField = (
+    <div className="ks-field">
+      <label>海报质感</label>
+      <div className="ks-seg">
+        <button
+          type="button"
+          className={`ks-seg-btn ${posterTheme === "light" ? "is-active" : ""}`}
+          style={{ flex: 1 }}
+          onClick={() => setPosterTheme("light")}
+        >
+          纸本浅色
+        </button>
+        <button
+          type="button"
+          className={`ks-seg-btn ${posterTheme === "dark" ? "is-active" : ""}`}
+          style={{ flex: 1 }}
+          onClick={() => setPosterTheme("dark")}
+        >
+          林间夜读
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <FocusSheet
       open={Boolean(request)}
@@ -1052,26 +994,19 @@ export function SharePosterSheet({
             <div className="ks-sync-title" style={{ fontSize: 15 }}>
               {title}
             </div>
-            <div className="ks-sync-muted">
-              知系 Keep Suite 风格海报 · 可自由切换玉瓷浅色 / 曜石深色质感
-            </div>
+            <div className="ks-sync-muted">森系手记海报 · 纸本浅色 / 林间夜读两种质感</div>
           </div>
           <button type="button" className="ks-tool-btn" onClick={onClose} aria-label="关闭">
             <X size={17} />
           </button>
         </div>
 
-        {/* Controls */}
         <div className="ks-sync-grid">
           {request.kind === "trend" && (
             <>
               <div className="ks-field">
                 <label>展示指标</label>
-                <select
-                  className="ks-input"
-                  value={metric}
-                  onChange={(e) => setMetric(e.target.value)}
-                >
+                <select className="ks-input" value={metric} onChange={(e) => setMetric(e.target.value)}>
                   {Object.entries(TREND_SHARE_METRICS).map(([k, info]) => (
                     <option key={k} value={k}>
                       {info.name}
@@ -1079,44 +1014,14 @@ export function SharePosterSheet({
                   ))}
                 </select>
               </div>
-              <div className="ks-field">
-                <label>海报质感</label>
-                <div className="ks-seg">
-                  <button
-                    type="button"
-                    className={`ks-seg-btn ${posterTheme === "light" ? "is-active" : ""}`}
-                    style={{ flex: 1 }}
-                    onClick={() => setPosterTheme("light")}
-                  >
-                    玉瓷浅色
-                  </button>
-                  <button
-                    type="button"
-                    className={`ks-seg-btn ${posterTheme === "dark" ? "is-active" : ""}`}
-                    style={{ flex: 1 }}
-                    onClick={() => setPosterTheme("dark")}
-                  >
-                    曜石深色
-                  </button>
-                </div>
-              </div>
+              {themeField}
               <div className="ks-field">
                 <label>开始日期</label>
-                <input
-                  type="date"
-                  className="ks-input"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
+                <input type="date" className="ks-input" value={from} onChange={(e) => setFrom(e.target.value)} />
               </div>
               <div className="ks-field">
                 <label>结束日期</label>
-                <input
-                  type="date"
-                  className="ks-input"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                />
+                <input type="date" className="ks-input" value={to} onChange={(e) => setTo(e.target.value)} />
               </div>
             </>
           )}
@@ -1125,27 +1030,17 @@ export function SharePosterSheet({
             <>
               <div className="ks-field">
                 <label>热力图指标</label>
-                <select
-                  className="ks-input"
-                  value={metric}
-                  onChange={(e) => setMetric(e.target.value)}
-                >
-                  {Object.values(HEATMAP_METRICS as Record<string, { key: string; name: string }>).map(
-                    (info) => (
-                      <option key={info.key} value={info.key}>
-                        {info.name}
-                      </option>
-                    ),
-                  )}
+                <select className="ks-input" value={metric} onChange={(e) => setMetric(e.target.value)}>
+                  {Object.values(HEATMAP_METRICS as Record<string, { key: string; name: string }>).map((info) => (
+                    <option key={info.key} value={info.key}>
+                      {info.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="ks-field">
                 <label>时间范围</label>
-                <select
-                  className="ks-input"
-                  value={scope}
-                  onChange={(e) => setScope(e.target.value)}
-                >
+                <select className="ks-input" value={scope} onChange={(e) => setScope(e.target.value)}>
                   <option value="rolling">近一年</option>
                   {years.map((y) => (
                     <option key={y} value={String(y)}>
@@ -1161,12 +1056,12 @@ export function SharePosterSheet({
             <label>写一句感想（选填）</label>
             <input
               className="ks-input"
-              maxLength={36}
+              maxLength={28}
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               placeholder={
                 request.kind === "route"
-                  ? "比如：傍晚的微风刚刚好"
+                  ? "比如：江风刚好，第五公里最轻快"
                   : request.kind === "heatmap"
                   ? "比如：把坚持写进每一天"
                   : "比如：把午休留给散步"
@@ -1174,32 +1069,10 @@ export function SharePosterSheet({
             />
           </div>
 
-          {request.kind !== "trend" && (
-            <div className="ks-field">
-              <label>海报质感</label>
-              <div className="ks-seg">
-                <button
-                  type="button"
-                  className={`ks-seg-btn ${posterTheme === "light" ? "is-active" : ""}`}
-                  style={{ flex: 1 }}
-                  onClick={() => setPosterTheme("light")}
-                >
-                  玉瓷浅色
-                </button>
-                <button
-                  type="button"
-                  className={`ks-seg-btn ${posterTheme === "dark" ? "is-active" : ""}`}
-                  style={{ flex: 1 }}
-                  onClick={() => setPosterTheme("dark")}
-                >
-                  曜石深色
-                </button>
-              </div>
-            </div>
-          )}
+          {request.kind !== "trend" && themeField}
         </div>
 
-        {/* Canvas preview — single mounted canvas so switching states never clears pixels */}
+        {/* Single mounted canvas so switching states never clears pixels */}
         <canvas
           ref={canvasRef}
           width={canvasW}
@@ -1216,9 +1089,7 @@ export function SharePosterSheet({
         />
         {!hasContent && (
           <div className="pace-empty">
-            {request.kind === "trend" && from > to
-              ? "请选择有效的起止日期。"
-              : "这段时间没有该项指标的记录。"}
+            {request.kind === "trend" && from > to ? "请选择有效的起止日期。" : "这段时间没有该项指标的记录。"}
           </div>
         )}
 
@@ -1234,18 +1105,13 @@ export function SharePosterSheet({
               <FolderOpen size={14} /> 打开所在文件夹
             </button>
           )}
-          <button
-            type="button"
-            className="ks-btn"
-            disabled={!hasContent || copying}
-            onClick={() => void handleCopy()}
-          >
+          <button type="button" className="ks-btn" disabled={!hasContent || copying} onClick={() => void handleCopy()}>
             <Copy size={14} /> {copying ? "复制中…" : "复制图片"}
           </button>
           <button
             type="button"
             className="ks-btn ks-btn-primary"
-            disabled={!hasContent || saving}
+            disabled={!hasContent || saving || !assets}
             onClick={() => void handleSave()}
           >
             <Save size={14} /> {saving ? "保存中…" : "保存 PNG 海报"}

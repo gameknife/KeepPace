@@ -1288,7 +1288,6 @@ export function App() {
           to: periodDays.at(-1)?.date ?? latestDate ?? selectedDate,
         }}
         theme={resolvedTheme}
-        palette={appearance.palette}
         isMobile={isMobile}
         onClose={() => setShareRequest(null)}
         onToast={showToast}
