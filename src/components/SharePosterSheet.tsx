@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, FolderOpen, Save, X } from "lucide-react";
 import { getWordmarkSrc } from "@keep-suite/brand";
-import type { ResolvedTheme } from "@keep-suite/tokens";
+import { KEEP_SERIF_FAMILY, loadKeepSerif, type ResolvedTheme } from "@keep-suite/tokens";
 import { FocusSheet } from "@keep-suite/ui";
-import posterSerifUrl from "../assets/fonts/keeppace-serif.woff2?url";
 import { workoutDisplay } from "../../public/assistant.js";
 import { availableHeatmapYears, buildHeatmapGrid, HEATMAP_METRICS } from "../../public/heatmap.js";
 import { formatPace } from "../../public/pace.js";
@@ -78,8 +77,7 @@ const POSTER_TOKENS: Record<ResolvedTheme, PosterTokens> = {
   },
 };
 
-const POSTER_FONT = "KeepPace Serif";
-const SERIF = `"${POSTER_FONT}", "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, serif`;
+const SERIF = `"${KEEP_SERIF_FAMILY}", "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, serif`;
 const SANS = '"Segoe UI Variable", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
 const DAY_MS = 86400000;
 const CN_MONTHS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"];
@@ -802,15 +800,8 @@ function loadImage(src: string) {
 let assetsPromise: Promise<PosterAssets> | null = null;
 function loadPosterAssets(): Promise<PosterAssets> {
   if (!assetsPromise) {
-    const face = new FontFace(POSTER_FONT, `url(${posterSerifUrl}) format("woff2")`, { weight: "300 600" });
-    const font = face
-      .load()
-      .then((loaded) => {
-        document.fonts.add(loaded);
-      })
-      .catch(() => undefined);
     assetsPromise = Promise.all([
-      font,
+      loadKeepSerif(),
       loadImage(getWordmarkSrc("keeppace", "light")),
       loadImage(getWordmarkSrc("keeppace", "dark")),
     ]).then(([, light, dark]) => ({ wordmarks: { light: light ?? undefined, dark: dark ?? undefined } }));

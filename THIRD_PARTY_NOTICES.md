@@ -2,8 +2,9 @@
 
 ## Noto Serif SC
 
-A subset of Noto Serif SC is bundled as `src/assets/fonts/keeppace-serif.woff2`
-for drawing share posters (built by `scripts/build-poster-font.py`).
+A subset of Noto Serif SC is bundled from keep-suite-kit
+(`packages/tokens/fonts/keep-serif.woff2`, built by `scripts/build-serif-font.py`
+there) as the `Keep Serif` family for the interface and share posters.
 Copyright © 2017-2023 Adobe (http://www.adobe.com/).
 License: SIL Open Font License, Version 1.1 — https://openfontlicense.org
 The copyright and license notice are kept in the font's own metadata.
