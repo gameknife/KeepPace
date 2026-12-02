@@ -1,4 +1,4 @@
-import { RefreshCw } from "lucide-react";
+import { Clock3, RefreshCw } from "lucide-react";
 import { computeSleepDip } from "../../public/assistant.js";
 import type { HealthDay, IntradayData, SleepRecord } from "../types";
 import { dateLabel, durationText, fmtClock, valid, valueText } from "../utils/format";
@@ -30,12 +30,15 @@ export function IntradayPanel({
 
   if (!data) {
     return (
-      <section className="pace-card" aria-label="24 小时日内节律与久坐">
+      <section className="pace-card pace-rhythm-card" aria-label="24 小时日内节律与久坐">
         <div className="pace-card-head" style={{ marginBottom: error ? 8 : 0 }}>
-          <div>
-            <h2 className="pace-card-title">{titlePrefix} 24 小时节律与久坐</h2>
-            <div className="ks-sync-muted">
-              按需读取小时级步数、心率波动、久坐时段与夜间心率下探，并缓存在本机
+          <div className="pace-rhythm-intro">
+            <span className="pace-rhythm-icon" aria-hidden="true">
+              <Clock3 size={18} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h2 className="pace-card-title pace-title-sm">{titlePrefix} 24 小时节律与久坐</h2>
+              <p>按需读取小时级步数、心率波动、久坐时段与夜间心率下探，并缓存在本机。</p>
             </div>
           </div>
           <button
@@ -96,9 +99,14 @@ export function IntradayPanel({
   return (
     <section className="pace-card" aria-label="24 小时日内节律与久坐">
       <div className="pace-card-head">
-        <div>
-          <h2 className="pace-card-title">{titlePrefix} 24 小时节律与久坐</h2>
-          <div className="ks-sync-muted">主题色柱为每小时步数，橙线为每小时平均心率</div>
+        <div className="pace-rhythm-intro">
+          <span className="pace-rhythm-icon" aria-hidden="true">
+            <Clock3 size={18} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h2 className="pace-card-title pace-title-sm">{titlePrefix} 24 小时节律与久坐</h2>
+            <p>浅绿柱为每小时步数，赭线为每小时平均心率。</p>
+          </div>
         </div>
         <button
           type="button"
@@ -144,8 +152,8 @@ export function IntradayPanel({
                 width={w}
                 height={barH}
                 rx={3}
-                fill="var(--ks-accent)"
-                opacity={0.42}
+                fill="var(--pace-metric-steps)"
+                opacity={0.34}
               >
                 <title>{privacyMasked ? "已隐藏" : tip}</title>
               </rect>
@@ -158,20 +166,20 @@ export function IntradayPanel({
                 key={idx}
                 points={seg.map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(" ")}
                 fill="none"
-                stroke="#e07a5f"
-                strokeWidth="2.1"
+                stroke="var(--pace-metric-rhr)"
+                strokeWidth="1.6"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
             ) : (
-              <circle key={idx} cx={seg[0].cx} cy={seg[0].cy} r="2.6" fill="#e07a5f" />
+              <circle key={idx} cx={seg[0].cx} cy={seg[0].cy} r="2.6" fill="var(--pace-metric-rhr)" />
             ),
           )}
 
           {hrPts.map(
             (pt) =>
               pt && (
-                <circle key={pt.h.hour} cx={pt.cx} cy={pt.cy} r="2.8" fill="#e07a5f">
+                <circle key={pt.h.hour} cx={pt.cx} cy={pt.cy} r="2.4" fill="var(--pace-metric-rhr)">
                   <title>
                     {privacyMasked
                       ? "已隐藏"

@@ -5,19 +5,19 @@ import type { HealthDay, MetricKey } from "../types";
 import {
   average,
   durationText,
-  fmtDurationCompact,
   METRIC_INFO,
   valid,
   valueText,
 } from "../utils/format";
 
 const COLOR_MAP: Record<string, string> = {
-  green: "var(--ks-accent)",
-  purple: "var(--ks-accent-2)",
-  orange: "#e07a5f",
-  blue: "#3b82f6",
+  green: "var(--pace-metric-steps)",
+  purple: "var(--pace-metric-sleep)",
+  orange: "var(--pace-metric-rhr)",
+  blue: "var(--pace-metric-hrv)",
 };
 
+/** Full-width, hairline sparkline drawn as a soft curve (gaps split the line). */
 export function Sparkline({
   values,
   color = "var(--ks-accent)",
@@ -27,34 +27,47 @@ export function Sparkline({
 }) {
   const present = values.filter(valid);
   if (present.length < 2) return null;
+  const W = 200;
+  const H = 30;
+  const pad = 3;
   const min = Math.min(...present);
   const max = Math.max(...present);
   const span = Math.max(1, max - min);
-  const segments: string[][] = [];
-  let cur: string[] = [];
+  const segments: Array<Array<[number, number]>> = [];
+  let cur: Array<[number, number]> = [];
   values.forEach((v, i) => {
     if (!valid(v)) {
       if (cur.length) segments.push(cur);
       cur = [];
     } else {
-      const x = 2 + (i / Math.max(1, values.length - 1)) * 86;
-      const y = 26 - ((v - min) / span) * 22;
-      cur.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      cur.push([(i / Math.max(1, values.length - 1)) * W, H - pad - ((v - min) / span) * (H - 2 * pad)]);
     }
   });
   if (cur.length) segments.push(cur);
+  const curve = (pts: Array<[number, number]>) =>
+    pts.reduce((d, [x, y], i) => {
+      if (i === 0) return `M${x.toFixed(1)} ${y.toFixed(1)}`;
+      const [px, py] = pts[i - 1];
+      const cx = ((px + x) / 2).toFixed(1);
+      return `${d} C${cx} ${py.toFixed(1)} ${cx} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    }, "");
   return (
-    <svg viewBox="0 0 90 30" style={{ width: 88, height: 28, display: "block" }} aria-hidden="true">
+    <svg
+      className="pace-sparkline"
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
       {segments.map((seg, idx) =>
         seg.length > 1 ? (
-          <polyline
+          <path
             key={idx}
-            points={seg.join(" ")}
+            d={curve(seg)}
             fill="none"
             stroke={color}
-            strokeWidth="2.1"
+            strokeWidth="1.4"
             strokeLinecap="round"
-            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
           />
         ) : null,
       )}
@@ -226,8 +239,8 @@ export function TrendChart({
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.16" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.03" />
           </linearGradient>
         </defs>
 
@@ -251,6 +264,15 @@ export function TrendChart({
             </g>
           );
         })}
+
+        {metric === "steps" && stepsGoal > min && stepsGoal < max && (
+          <g className="pace-chart-goal">
+            <line x1={left} x2={W - right} y1={y(stepsGoal)} y2={y(stepsGoal)} />
+            <text x={left + 6} y={y(stepsGoal) - 5}>
+              目标
+            </text>
+          </g>
+        )}
 
         {segments.map((seg, sIdx) => {
           const pts: Array<[number, number]> = seg.map((d, idx) => {
@@ -277,7 +299,7 @@ export function TrendChart({
                 d={dPath}
                 fill="none"
                 stroke={strokeColor}
-                strokeWidth="2.3"
+                strokeWidth="1.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -293,10 +315,10 @@ export function TrendChart({
                 key={pt.date}
                 cx={x(pt.index)}
                 cy={y(pt.value)}
-                r={selected ? 5 : 3.2}
+                r={selected ? 4.5 : 2.6}
                 fill={selected ? strokeColor : "var(--ks-chart-halo)"}
                 stroke={strokeColor}
-                strokeWidth={selected ? 2 : 1.8}
+                strokeWidth={selected ? 2 : 1.4}
               />
             );
           })}
@@ -385,28 +407,24 @@ export function TrendPanel({
   const measured = days.filter((d) => valid(d[activeMetric]));
   const completed = measured.filter((d) => activeMetric !== "steps" || d.date < today);
   const mean = average(completed.map((d) => d[activeMetric] as number));
+  const hitDays =
+    activeMetric === "steps" ? measured.filter((d) => (d.steps as number) >= stepsGoal).length : null;
+  const meanParts: Array<[string, string]> = privacyMasked
+    ? [["••••", ""]]
+    : mean === null
+    ? [["—", ""]]
+    : activeMetric === "sleep"
+    ? [
+        [String(Math.floor(Math.round(mean) / 60)), "小时"],
+        [String(Math.round(mean) % 60), "分"],
+      ]
+    : [[valueText(mean, activeMetric === "hrv" ? 1 : 0), info.unit]];
 
   return (
-    <section className="pace-card">
+    <section className="pace-card pace-trend-card">
       <div className="pace-card-head">
-        <div>
-          <h2 className="pace-card-title">{title}</h2>
-          <div className="ks-sync-muted">
-            平均{info.name}{" "}
-            <strong className="ks-tnum" style={{ color: "var(--ks-text)", fontSize: 14 }}>
-              {privacyMasked
-                ? "••••"
-                : activeMetric === "sleep"
-                ? fmtDurationCompact(mean !== null ? Math.round(mean) : null)
-                : `${valueText(mean, activeMetric === "hrv" ? 1 : 0)} ${info.unit}`}
-            </strong>
-            <span> · {measured.length} 天有记录</span>
-          </div>
-        </div>
-        <span className="ks-sync-badge">近 {rangeDays} 天</span>
-      </div>
-
-      <div className="ks-seg" style={{ marginBottom: 12, flexWrap: "wrap" }} role="group" aria-label="趋势指标">
+        <h2 className="pace-card-title">{title}</h2>
+        <div className="ks-seg" style={{ flexWrap: "wrap" }} role="group" aria-label="趋势指标">
         {allowedMetrics.map((key) => {
           const meta = METRIC_INFO[key];
           const IconComp = METRIC_ICONS[key];
@@ -423,6 +441,26 @@ export function TrendPanel({
             </button>
           );
         })}
+        </div>
+      </div>
+
+      <div className="pace-trend-summary chart-summary">
+        <div>
+          <div className="pace-trend-summary-label">
+            近 {rangeDays} 天 · 平均{info.name}
+          </div>
+          <div className="pace-trend-summary-val ks-tnum">
+            {meanParts.map(([num, unit], i) => (
+              <span key={i}>
+                {num}
+                {unit && <small>{unit}</small>}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="pace-trend-summary-meta">
+          {measured.length} 天有记录{hitDays !== null ? ` · ${hitDays} 天达标` : ""}
+        </div>
       </div>
 
       <TrendChart

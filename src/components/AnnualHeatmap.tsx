@@ -17,6 +17,23 @@ const DARK_PALETTES: Record<string, string[]> = {
   purple: ["rgba(196,181,253,0.08)", "rgba(167,139,250,0.24)", "rgba(167,139,250,0.48)", "rgba(167,139,250,0.74)", "#c4b5fd"],
 };
 
+const HEATMAP_TITLES: Record<string, string> = {
+  steps: "年度步履",
+  distance: "年度足迹",
+  calories: "年度消耗",
+  azm: "年度活跃",
+  sleep: "年度睡眠",
+};
+
+const readingDate = (date: string) =>
+  `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日 周${weekdayShort(date)}`;
+
+/** "9,551 步" → ["9,551", "步"]; anything else stays whole. */
+function splitUnit(text: string): [string, string] {
+  const m = /^([\d,.]+)\s+(\S+)$/.exec(text);
+  return m ? [m[1], m[2]] : [text, ""];
+}
+
 export interface AnnualHeatmapProps {
   dashboard: HealthDashboard;
   metric: string;
@@ -109,7 +126,9 @@ export function AnnualHeatmap({
   const [hoverReading, setHoverReading] = useState<string | null>(null);
 
   const { info, stats } = grid;
-  const palette = theme === "dark" ? DARK_PALETTES[info.color] ?? DARK_PALETTES.green : info.palette;
+  const basePalette = theme === "dark" ? DARK_PALETTES[info.color] ?? DARK_PALETTES.green : info.palette;
+  // The paper palette re-tunes each colour family through --pace-heat-*; other palettes fall back.
+  const palette = basePalette.map((c, i) => `var(--pace-heat-${info.color}-${i}, ${c})`);
 
   const visibleWeeks = isMobile ? grid.weeks.slice(-16) : grid.weeks;
   const weekOffset = grid.weeks.length - visibleWeeks.length;
@@ -117,11 +136,11 @@ export function AnnualHeatmap({
     .map((m) => ({ ...m, weekIndex: m.weekIndex - weekOffset }))
     .filter((m) => m.weekIndex >= 0);
 
-  const cellSize = isMobile ? 13 : 11;
-  const gap = isMobile ? 3 : 2.5;
+  const cellSize = isMobile ? 13 : 15;
+  const gap = 3;
   const step = cellSize + gap;
-  const leftPad = 22;
-  const topPad = 18;
+  const leftPad = 26;
+  const topPad = 22;
   const width = leftPad + visibleWeeks.length * step + 4;
   const height = topPad + 7 * step + 2;
 
@@ -135,7 +154,7 @@ export function AnnualHeatmap({
   const selectedCell = grid.weeks
     .flat()
     .find((c) => c.inRange && c.date === selectedDate);
-  const defaultReading = `${selectedDate} 周${weekdayShort(selectedDate)} · ${
+  const defaultReading = `${readingDate(selectedDate)} · ${
     privacyMasked
       ? "••••"
       : selectedCell?.value !== null && selectedCell?.value !== undefined
@@ -151,30 +170,55 @@ export function AnnualHeatmap({
       : "—"
     : heroTotal.number;
   const heroUnit = isAvgHero ? "小时" : heroTotal.unit;
+  const selectedPos = (() => {
+    for (let col = 0; col < visibleWeeks.length; col++) {
+      const row = visibleWeeks[col].findIndex((c) => c.inRange && c.date === selectedDate);
+      if (row >= 0) return { col, row };
+    }
+    return null;
+  })();
+  const statItems: Array<{ label: string; value: [string, string]; title?: string }> = [
+    {
+      label: "日均",
+      value: privacyMasked ? ["••", ""] : valid(stats.average) ? splitUnit(info.formatAvg(stats.average)) : ["—", ""],
+    },
+    { label: "记录天数", value: [String(stats.recordedDays), "天"] },
+    { label: "最长连续", value: [String(stats.longestStreak), "天"] },
+    {
+      label: "单日最高",
+      value: privacyMasked ? ["••", ""] : stats.maxDay ? splitUnit(info.formatValue(stats.maxDay.value)) : ["—", ""],
+      title: stats.maxDayLabel,
+    },
+  ];
 
   return (
     <section className="pace-card pace-heatmap-card" aria-label="年度健康热力图">
-      <div className="pace-card-head">
-        <div className="ks-seg" role="group" aria-label="热力图指标" style={{ flexWrap: "wrap" }}>
-          {(HEATMAP_METRIC_KEYS as string[]).map((k) => {
-            const meta = (HEATMAP_METRICS as Record<string, { shortName: string }>)[k];
-            return (
-              <button
-                key={k}
-                type="button"
-                className={`ks-seg-btn ${grid.metric === k ? "is-active" : ""}`}
-                onClick={() => onChangeMetric(k)}
-              >
-                {meta.shortName}
-              </button>
-            );
-          })}
+      <div className="pace-card-head pace-heatmap-head">
+        <div className="pace-heatmap-titles">
+          <h2 className="pace-card-title">{HEATMAP_TITLES[grid.metric] ?? "年度热力"}</h2>
+          <output className="pace-heatmap-reading ks-tnum" aria-live="polite">
+            {hoverReading ?? defaultReading}
+          </output>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="pace-heatmap-tools">
+          <div className="ks-seg" role="group" aria-label="热力图指标" style={{ flexWrap: "wrap" }}>
+            {(HEATMAP_METRIC_KEYS as string[]).map((k) => {
+              const meta = (HEATMAP_METRICS as Record<string, { shortName: string }>)[k];
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  className={`ks-seg-btn ${grid.metric === k ? "is-active" : ""}`}
+                  onClick={() => onChangeMetric(k)}
+                >
+                  {meta.shortName}
+                </button>
+              );
+            })}
+          </div>
           <select
-            className="ks-input"
-            style={{ width: "auto", height: 30, fontSize: 12 }}
+            className="ks-input pace-heatmap-scope"
             aria-label="热力图年份"
             value={grid.scope}
             onChange={(e) => onChangeScope(e.target.value)}
@@ -188,11 +232,12 @@ export function AnnualHeatmap({
           </select>
           <button
             type="button"
-            className="ks-btn"
-            style={{ height: 30, padding: "0 10px", fontSize: 11.5 }}
+            className="ks-btn pace-icon-btn"
+            aria-label="分享热力图"
+            title="分享热力图"
             onClick={() => onShare(grid.metric, grid.scope)}
           >
-            <Share2 size={13} /> 分享
+            <Share2 size={15} />
           </button>
         </div>
       </div>
@@ -202,12 +247,13 @@ export function AnnualHeatmap({
           <svg
             className="pace-heatmap-svg"
             viewBox={`0 0 ${width} ${height}`}
+            style={isMobile ? undefined : { maxWidth: width }}
             role="img"
             aria-label={`${grid.scopeLabel}${info.name}年度热力图`}
             onPointerLeave={() => setHoverReading(null)}
           >
             {visibleMonths.map((m, i) => (
-              <text key={`${m.weekIndex}-${i}`} x={leftPad + m.weekIndex * step} y={12} className="pace-chart-axis">
+              <text key={`${m.weekIndex}-${i}`} x={leftPad + m.weekIndex * step} y={13} className="pace-chart-axis">
                 {m.label}
               </text>
             ))}
@@ -220,8 +266,8 @@ export function AnnualHeatmap({
             ).map(([row, label]) => (
               <text
                 key={row}
-                x={leftPad - 7}
-                y={topPad + row * step + cellSize - 2}
+                x={leftPad - 8}
+                y={topPad + row * step + cellSize - 3}
                 textAnchor="end"
                 className="pace-chart-axis"
               >
@@ -232,7 +278,7 @@ export function AnnualHeatmap({
               week.map((cell, row) => {
                 if (!cell.inRange) return null;
                 const fill = palette[cell.level] ?? palette[0];
-                const reading = `${cell.date} 周${weekdayShort(cell.date)} · ${
+                const reading = `${readingDate(cell.date)} · ${
                   privacyMasked ? "••••" : cell.value !== null ? info.formatValue(cell.value) : "无记录"
                 }`;
                 const isSelected = cell.date === selectedDate;
@@ -244,7 +290,7 @@ export function AnnualHeatmap({
                     y={topPad + row * step}
                     width={cellSize}
                     height={cellSize}
-                    rx={2.5}
+                    rx={3}
                     fill={fill}
                     tabIndex={0}
                     role="button"
@@ -264,52 +310,48 @@ export function AnnualHeatmap({
                 );
               }),
             )}
+            {selectedPos && (
+              <rect
+                className="pace-heat-ring"
+                x={leftPad + selectedPos.col * step - 2.5}
+                y={topPad + selectedPos.row * step - 2.5}
+                width={cellSize + 5}
+                height={cellSize + 5}
+                rx={4.5}
+                pointerEvents="none"
+              />
+            )}
           </svg>
         </div>
+      </div>
 
-        <aside className="pace-heatmap-aside" aria-label="年度统计摘要">
+      <div className="pace-heatmap-summary">
+        <div className="pace-heatmap-stats ks-tnum" aria-label="年度统计摘要">
           <div className="pace-heatmap-hero">
-            <span className="ks-sync-muted">
+            <span>
               {grid.scopeLabel} · {isAvgHero ? "日均" : info.totalLabel}
             </span>
-            <strong className="ks-tnum">
+            <strong>
               {privacyMasked ? "••••" : heroVal}
               <small>{heroUnit}</small>
             </strong>
           </div>
-          <div className="pace-heatmap-stats-grid ks-tnum">
-            <div>
-              <span>日均</span>
-              <strong>{privacyMasked ? "••" : valid(stats.average) ? info.formatAvg(stats.average) : "—"}</strong>
-            </div>
-            <div>
-              <span>记录天数</span>
-              <strong>{stats.recordedDays} 天</strong>
-            </div>
-            <div>
-              <span>最长连续</span>
-              <strong>{stats.longestStreak} 天</strong>
-            </div>
-            <div>
-              <span>单日最高</span>
-              <strong title={stats.maxDayLabel}>
-                {privacyMasked ? "••" : stats.maxDay ? info.formatValue(stats.maxDay.value) : "—"}
+          {statItems.map((item) => (
+            <div key={item.label} className="pace-heatmap-stat" title={item.title}>
+              <span>{item.label}</span>
+              <strong>
+                {item.value[0]}
+                {item.value[1] && <small>{item.value[1]}</small>}
               </strong>
             </div>
-          </div>
-        </aside>
-      </div>
-
-      <div className="pace-heatmap-footer">
-        <output className="ks-sync-muted ks-tnum" aria-live="polite">
-          {hoverReading ?? defaultReading}
-        </output>
+          ))}
+        </div>
         <div className="pace-heatmap-legend" aria-label="颜色深浅图例">
-          <span>低</span>
+          <span>少</span>
           {palette.map((c, idx) => (
             <i key={idx} style={{ background: c }} title={`等级 ${idx}`} />
           ))}
-          <span>高</span>
+          <span>多</span>
         </div>
       </div>
 
@@ -324,14 +366,18 @@ export function AnnualHeatmap({
                   key={day.date}
                   type="button"
                   className={`pace-day-pill ${active ? "is-active" : ""}`}
+                  aria-pressed={active}
+                  aria-label={readingDate(day.date)}
                   onClick={() => onSelectDate(day.date)}
                 >
-                  <span style={{ fontSize: 10.5, opacity: 0.78 }}>
-                    {day.date === dashboard.today ? "今" : weekdayShort(day.date)}
+                  <span className="pace-day-label">
+                    {day.date === dashboard.today
+                      ? "今天"
+                      : isMobile
+                      ? weekdayShort(day.date)
+                      : `周${weekdayShort(day.date)}`}
                   </span>
-                  <strong className="ks-tnum" style={{ fontSize: isMobile ? 13 : 15 }}>
-                    {Number(day.date.slice(8))}
-                  </strong>
+                  <strong className="pace-day-num ks-tnum">{Number(day.date.slice(8))}</strong>
                   <span className={`pace-day-dot ${hasData ? "has-data" : ""}`} />
                 </button>
               );

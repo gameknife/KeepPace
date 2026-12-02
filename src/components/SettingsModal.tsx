@@ -150,7 +150,7 @@ export function SettingsModal({
         >
           {(
             [
-              ["display", "外观与主题", "玉瓷/曜石与色板"],
+              ["display", "外观与主题", "纸白/夜色与色板"],
               ["sync", "COS 云同步", "桌面与手机同步"],
               ["health", "目标与数据", "指标/导出/Fitbit"],
             ] as const
@@ -192,8 +192,8 @@ export function SettingsModal({
                 <div className="ks-seg">
                   {(
                     [
-                      ["light", "浅色 · 玉瓷"],
-                      ["dark", "深色 · 曜石"],
+                      ["light", "浅色 · 纸白"],
+                      ["dark", "深色 · 夜色"],
                       ["system", "跟随系统"],
                     ] as Array<[ThemeMode, string]>
                   ).map(([mode, label]) => (

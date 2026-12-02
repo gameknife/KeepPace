@@ -1,4 +1,5 @@
 import { ArrowRight, Footprints, Heart, Moon, NotebookPen, Scale, Activity } from "lucide-react";
+import type { CSSProperties } from "react";
 import { assistantSignals, periodRecap } from "../../public/assistant.js";
 import type { HealthDashboard, HealthDay } from "../types";
 
@@ -23,6 +24,16 @@ interface RecapData {
   gpsCount: number;
 }
 
+/** Each signal borrows the colour of the metric it talks about. */
+const SIGNAL_COLOR_MAP: Record<string, string> = {
+  steps: "var(--pace-metric-steps)",
+  moon: "var(--pace-metric-sleep)",
+  note: "var(--pace-metric-steps)",
+  scale: "var(--pace-metric-rhr)",
+  workout: "var(--pace-metric-hrv)",
+  heart: "var(--pace-metric-rhr)",
+};
+
 const SIGNAL_ICON_MAP: Record<string, typeof Footprints> = {
   steps: Footprints,
   moon: Moon,
@@ -45,7 +56,7 @@ export function InsightsPanel({
     <aside className="pace-card pace-insights-card" aria-label="近期状态">
       <div className="pace-card-head">
         <h2 className="pace-card-title">近期状态</h2>
-        {recap?.span && <span className="ks-sync-badge">{recap.span}</span>}
+        {recap?.span && <span className="pace-card-meta ks-tnum">{recap.span}</span>}
       </div>
 
       <div className="pace-insights-list">
@@ -53,7 +64,10 @@ export function InsightsPanel({
           const IconComp = SIGNAL_ICON_MAP[item.icon] ?? Heart;
           return (
             <div key={idx} className="pace-insight-item">
-              <span className={`pace-insight-icon tone-${item.tone}`}>
+              <span
+                className="pace-insight-icon"
+                style={{ "--pace-metric": SIGNAL_COLOR_MAP[item.icon] ?? "var(--ks-accent)" } as CSSProperties}
+              >
                 <IconComp size={15} />
               </span>
               <div style={{ minWidth: 0 }}>
@@ -67,17 +81,12 @@ export function InsightsPanel({
 
       {recap && (
         <div className="pace-recap-bar">
-          <span className="ks-sync-muted">
+          <span className="pace-recap-text">
             {recap.label} · 锻炼 {recap.workoutCount} 次
             {recap.gpsCount ? ` · ${recap.gpsCount} 条路线` : ""}
           </span>
-          <button
-            type="button"
-            className="ks-btn"
-            style={{ height: 28, fontSize: 11.5, padding: "0 10px" }}
-            onClick={onOpenShare}
-          >
-            存成手记 <ArrowRight size={12} />
+          <button type="button" className="pace-link-btn" onClick={onOpenShare}>
+            存成手记 <ArrowRight size={13} />
           </button>
         </div>
       )}

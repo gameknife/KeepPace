@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Activity,
   AlertCircle,
   ArrowRight,
+  Check,
   ChevronLeft,
   ChevronRight,
   Footprints,
@@ -27,6 +28,8 @@ import {
 } from "@keep-suite/tokens";
 import {
   BrandLockup,
+  chineseDateLabel,
+  CoverPlate,
   MobileHeader,
   OverlayTitlebar,
   UpdatePrompt,
@@ -83,7 +86,6 @@ import {
   dateLabel,
   durationText,
   fmtClock,
-  fmtDurationCompact,
   MAX_RANGE_DAYS,
   METRIC_INFO,
   RANGE_PRESETS,
@@ -130,11 +132,19 @@ const METRIC_ICONS: Record<MetricKey, typeof Footprints> = {
 };
 
 const METRIC_COLORS: Record<MetricKey, string> = {
-  steps: "var(--ks-accent)",
-  sleep: "var(--ks-accent-2)",
-  rhr: "#e07a5f",
-  hrv: "#3b82f6",
+  steps: "var(--pace-metric-steps)",
+  sleep: "var(--pace-metric-sleep)",
+  rhr: "var(--pace-metric-rhr)",
+  hrv: "var(--pace-metric-hrv)",
 };
+
+/** Cover eyebrow: Chinese-numeral date, with the year only when it is not this year. */
+function coverDate(date: string, today: string): string {
+  const label = chineseDateLabel(date);
+  return date.slice(0, 4) === today.slice(0, 4) ? label : `${date.slice(0, 4)} · ${label}`;
+}
+
+const EMOJI_RE = /\p{Extended_Pictographic}\uFE0F?\s*/gu;
 
 export function App() {
   const [appearance, setAppearance] = useState<SuiteAppearance>(() =>
@@ -603,13 +613,10 @@ export function App() {
         headline: string;
         subline: string;
       };
-      const eyebrow = `${dateLabel(selectedDate, {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-        weekday: "long",
-      })}${selectedDate === dashboard.today ? " · 今天" : ""}`;
-      return { eyebrow, title: brief.headline, subtitle: brief.subline };
+      // The eyebrow already carries the date, so drop the "11月4日，" lead from past-day headlines.
+      const title = brief.headline.replace(/^\d{1,2}月\d{1,2}日[，,]?\s*/, "") || "这一天没有记录。";
+      const subtitle = brief.subline.replace(EMOJI_RE, "").trim();
+      return { eyebrow: coverDate(selectedDate, dashboard.today), title, subtitle };
     }
     if (view === "workouts") {
       const start = periodDays[0]?.date ?? "";
@@ -630,7 +637,7 @@ export function App() {
       if (valid(selectedDay.rhr)) parts.push(`静息心率 ${Math.round(selectedDay.rhr)}`);
       if (valid(selectedDay.hrv)) parts.push(`HRV ${valueText(selectedDay.hrv, 1)} ms`);
       return {
-        eyebrow: dateLabel(selectedDate, { month: "long", day: "numeric", weekday: "long" }),
+        eyebrow: coverDate(selectedDate, dashboard.today),
         title: "睡眠与恢复",
         subtitle: parts.join(" · ") || "选择有记录的日期查看详情",
       };
@@ -796,44 +803,50 @@ export function App() {
                 className={`pace-card pace-card-interactive pace-metric-btn ${
                   isActiveMetric ? "is-metric-active" : ""
                 }`}
+                style={{ "--pace-metric": METRIC_COLORS[key] } as CSSProperties}
+                aria-pressed={isActiveMetric}
                 onClick={() => setMetric(key)}
               >
                 <div className="pace-metric-head">
-                  <span>
-                    {info.name}
-                    {key === "hrv" && <small style={{ marginLeft: 4, opacity: 0.7 }}>HRV</small>}
+                  <span className="pace-metric-icon">
+                    <IconComp size={isMobile ? 12 : 14} />
                   </span>
-                  <IconComp size={14} style={{ color: METRIC_COLORS[key] }} />
+                  {info.name}
                 </div>
 
                 <div className="pace-metric-val ks-tnum">
-                  {key === "sleep" ? (
-                    mask(fmtDurationCompact(val), "•• ••")
+                  {privacyMasked ? (
+                    "••"
+                  ) : key === "sleep" ? (
+                    valid(val) ? (
+                      <>
+                        {Math.floor(Math.round(val) / 60)}
+                        <small>小时</small>
+                        {Math.round(val) % 60}
+                        <small>分</small>
+                      </>
+                    ) : (
+                      "—"
+                    )
                   ) : (
                     <>
-                      {mask(valueText(val, key === "hrv" ? 1 : 0), "••")}
-                      <small>{info.unit}</small>
+                      {valueText(val, key === "hrv" ? 1 : 0)}
+                      {valid(val) && <small>{info.unit}</small>}
                     </>
                   )}
                 </div>
 
-                <div className="ks-sync-muted" style={{ fontSize: 11, marginTop: 4, minHeight: 16 }}>
-                  {privacyMasked ? "已隐藏" : caption || "\u00a0"}
-                </div>
+                <div className="pace-metric-caption">{privacyMasked ? "已隐藏" : caption || "\u00a0"}</div>
 
-                {!isMobile && (
-                  <div style={{ marginTop: 6 }}>
-                    <Sparkline values={sparkVals} color={METRIC_COLORS[key]} />
-                  </div>
-                )}
+                {!isMobile && <Sparkline values={sparkVals} color={METRIC_COLORS[key]} />}
 
-                {key === "steps" && (
+                {key === "steps" && !isMobile && (
                   <>
                     <div className="pace-progress-track">
                       <div className="pace-progress-fill" style={{ width: `${stepsPct}%` }} />
                     </div>
-                    <div className="ks-sync-muted" style={{ fontSize: 10.5, marginTop: 5 }}>
-                      目标 {dashboard.preferences.stepsGoal.toLocaleString()} · {stepsPct}%
+                    <div className="pace-metric-goal">
+                      目标 {dashboard.preferences.stepsGoal.toLocaleString()} · 已达成 {stepsPct}%
                     </div>
                   </>
                 )}
@@ -844,29 +857,23 @@ export function App() {
 
         {/* Quick Check-in + Day Highlights (Sleep summary, Workouts, Weight) */}
         <div className={isMobile ? "pace-workout-list" : "pace-two-col"}>
-          <section className="pace-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <section className="pace-card pace-journal-card">
             <div className="pace-card-head" style={{ marginBottom: 0 }}>
               <h2 className="pace-card-title">
                 {selectedDate === dashboard.today ? "今天怎么样" : `${dateLabel(selectedDate)} 随手记`}
               </h2>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <div className="pace-card-actions">
                 {totalNotes > 0 && (
-                  <button
-                    type="button"
-                    className="ks-btn"
-                    style={{ height: 26, fontSize: 11, padding: "0 8px" }}
-                    onClick={() => setJournalOpen(true)}
-                  >
-                    全部记录 ({totalNotes})
+                  <button type="button" className="ks-btn pace-btn-sm" onClick={() => setJournalOpen(true)}>
+                    全部记录 {totalNotes}
                   </button>
                 )}
                 <button
                   type="button"
-                  className="ks-btn"
-                  style={{ height: 26, fontSize: 11, padding: "0 8px" }}
+                  className="ks-btn pace-btn-sm"
                   onClick={() => setNoteEditorDate(selectedDate)}
                 >
-                  <NotebookPen size={12} /> 详细写
+                  <NotebookPen size={13} /> 详细写
                 </button>
               </div>
             </div>
@@ -880,106 +887,130 @@ export function App() {
                       key={key}
                       type="button"
                       className={`pace-tag-btn ${active ? "is-active" : ""}`}
+                      aria-pressed={active}
                       onClick={() => void handleToggleTag(key)}
                     >
-                      {active ? "✓ " : ""}
-                      {meta.icon} {meta.label}
+                      {active && <Check size={12} strokeWidth={2.2} />}
+                      {meta.label}
                     </button>
                   );
                 },
               )}
             </div>
-
             <form
+              className="pace-note-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleQuickNoteSave();
               }}
-              style={{ display: "flex", gap: 8 }}
             >
-              <input
-                className="ks-input"
-                maxLength={1000}
-                value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
-                placeholder="随手记一句感受，回车保存…"
-              />
-              <button type="submit" className="ks-btn ks-btn-primary" style={{ flexShrink: 0 }}>
-                保存
-              </button>
+              <label className="pace-note-field">
+                <span className="pace-note-quote" aria-hidden="true">
+                  “
+                </span>
+                <textarea
+                  className="pace-note-input"
+                  aria-label="随手记"
+                  rows={2}
+                  maxLength={1000}
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder="随手记一句感受，回车保存…"
+                />
+              </label>
+              <div className="pace-note-foot">
+                <span className="pace-note-caption">
+                  {selectedNote.updatedAt && selectedNote.text.trim()
+                    ? `${fmtClock(selectedNote.updatedAt)} 记下`
+                    : "回车保存 · Shift + 回车换行"}
+                </span>
+                <button type="submit" className="ks-btn ks-btn-primary pace-note-save">
+                  保存
+                </button>
+              </div>
             </form>
           </section>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="pace-day-side">
             {/* Sleep Summary Quick Card */}
             {selectedMainSleep && (
               <button
                 type="button"
-                className="pace-card pace-card-interactive"
-                style={{ textAlign: "left", display: "flex", flexDirection: "column", gap: 10 }}
+                className="pace-card pace-card-interactive pace-sleep-card"
                 onClick={() => navigateView("sleep")}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, width: "100%" }}>
-                  <span className="ks-sync-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
-                    <Moon size={13} style={{ color: "var(--ks-accent-2)" }} />
+                <span className="pace-sleep-card-head">
+                  <span className="pace-sleep-card-label">
+                    <span className="pace-metric-icon" style={{ "--pace-metric": METRIC_COLORS.sleep } as CSSProperties}>
+                      <Moon size={14} />
+                    </span>
                     {selectedDate === dashboard.today ? "昨晚睡眠" : "当晚睡眠"} ·{" "}
                     {fmtClock(selectedMainSleep.start)}–{fmtClock(selectedMainSleep.end)}
                   </span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="pace-sleep-card-total">
                     {recovery.status !== "none" && (
                       <span className={`pace-status-pill is-${recovery.status}`}>
                         {recovery.label}
                       </span>
                     )}
-                    <strong className="ks-tnum" style={{ fontSize: 14 }}>
-                      {mask(durationText(selectedMainSleep.minutes))}
-                    </strong>
-                  </div>
-                </div>
+                    <strong className="ks-tnum">{mask(durationText(selectedMainSleep.minutes))}</strong>
+                  </span>
+                </span>
                 {(() => {
                   const s = selectedMainSleep.summary ?? {};
+                  const stages = (["DEEP", "LIGHT", "REM", "AWAKE"] as const).filter((k) => (s[k] ?? 0) > 0);
                   const total = Math.max(
                     1,
-                    (["DEEP", "LIGHT", "REM", "AWAKE"] as const).reduce(
-                      (acc, k) => acc + (s[k] ?? 0),
-                      0,
-                    ),
+                    stages.reduce((acc, k) => acc + (s[k] ?? 0), 0),
                   );
+                  const hm = (mins: number) =>
+                    `${Math.floor(mins / 60)}:${String(Math.round(mins % 60)).padStart(2, "0")}`;
+                  if (!stages.length) return null;
                   return (
-                    <div className="pace-sleep-bar" style={{ height: 8, width: "100%" }}>
-                      {(["DEEP", "LIGHT", "REM", "AWAKE"] as const).map((k) => {
-                        const mins = s[k] ?? 0;
-                        if (!mins) return null;
-                        return (
-                          <div
+                    <>
+                      <span className="pace-sleep-bar">
+                        {stages.map((k) => (
+                          <span
                             key={k}
                             style={{
-                              width: `${(mins / total) * 100}%`,
+                              width: `${((s[k] ?? 0) / total) * 100}%`,
                               background: SLEEP_STAGE_META[k].color,
                             }}
                           />
-                        );
-                      })}
-                    </div>
+                        ))}
+                      </span>
+                      {!isMobile && (
+                        <span className="pace-sleep-legend">
+                          {stages.map((k) => (
+                            <span key={k}>
+                              <i style={{ background: SLEEP_STAGE_META[k].color }} />
+                              {SLEEP_STAGE_META[k].name}
+                              <b className="ks-tnum">{mask(hm(s[k] ?? 0), "•:••")}</b>
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </>
                   );
                 })()}
               </button>
             )}
 
             {/* Day Workouts + Recent Weight Card */}
-            <section className="pace-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <section className="pace-card pace-day-workouts">
               <div>
-                <div className="pace-card-head" style={{ marginBottom: 8 }}>
-                  <h2 className="pace-card-title">
+                <div className="pace-card-head" style={{ marginBottom: 14 }}>
+                  <h2 className="pace-card-title pace-title-sm">
                     {selectedDate === dashboard.today ? "今日锻炼" : "当天锻炼"}
                   </h2>
-                  <button
-                    type="button"
-                    className="ks-btn"
-                    style={{ height: 26, fontSize: 11, padding: "0 8px" }}
-                    onClick={() => navigateView("workouts")}
-                  >
-                    全部 <ArrowRight size={12} />
+                  <button type="button" className="pace-link-btn" onClick={() => navigateView("workouts")}>
+                    全部 <ArrowRight size={13} />
                   </button>
                 </div>
 
@@ -999,56 +1030,43 @@ export function App() {
                           className="pace-workout-row"
                           onClick={() => openWorkout(w)}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <strong style={{ fontSize: 13 }}>{disp.title}</strong>
+                          <span className="pace-workout-row-title">
+                            <strong>{disp.title}</strong>
                             {hasR && (
                               <span className="pace-gps-badge">
-                                <MapPin size={10} /> 路线
+                                <MapPin size={11} /> 路线
                               </span>
                             )}
-                          </div>
-                          <span className="ks-sync-muted ks-tnum" style={{ fontSize: 12 }}>
-                            {mask(bits.join(" · "))}
                           </span>
+                          <span className="pace-workout-row-meta ks-tnum">{mask(bits.join(" · "))}</span>
                         </button>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="ks-sync-muted" style={{ fontSize: 12 }}>
+                  <div className="pace-quiet-line">
                     {selectedDate === dashboard.today ? "今天还没记录锻炼" : "当天没有锻炼记录"}
                   </div>
                 )}
               </div>
 
-              <button
-                type="button"
-                className="pace-workout-row"
-                style={{ borderTop: "1px solid var(--ks-hairline)", marginTop: 2 }}
-                onClick={() => navigateView("trends")}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button type="button" className="pace-weight-row" onClick={() => navigateView("trends")}>
+                <span className="pace-weight-row-main">
                   <Scale size={14} style={{ color: "var(--ks-accent-text)" }} />
-                  <span className="ks-sync-muted" style={{ fontSize: 12 }}>
-                    最近体重
-                  </span>
-                  <strong className="ks-tnum" style={{ fontSize: 15 }}>
-                    {mask(recentWeight ? `${valueText(recentWeight.kg, 1)} kg` : "—", "••.• kg")}
+                  <span>最近体重</span>
+                  <strong className="ks-tnum">
+                    {privacyMasked ? "••.•" : recentWeight ? valueText(recentWeight.kg, 1) : "—"}
+                    {recentWeight && <small>kg</small>}
                   </strong>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5 }}>
-                  <span className="ks-sync-muted">
-                    {recentWeight ? dateLabel(recentWeight.date) : "尚未称重"}
-                  </span>
+                </span>
+                <span className="pace-weight-row-meta">
+                  {recentWeight ? dateLabel(recentWeight.date) : "尚未称重"}
                   {weightDelta !== null && Math.abs(weightDelta) >= 0.05 && (
-                    <span
-                      className={`ks-sync-badge ${weightDelta < 0 ? "is-ok" : "is-warn"}`}
-                      style={{ fontSize: 10.5 }}
-                    >
-                      {mask(`${weightDelta > 0 ? "+" : ""}${valueText(weightDelta, 1)} kg`, "••")}
+                    <span className={`pace-delta-pill ${weightDelta < 0 ? "is-down" : "is-up"}`}>
+                      {mask(`${weightDelta > 0 ? "+" : "−"}${valueText(Math.abs(weightDelta), 1)} kg`, "••")}
                     </span>
                   )}
-                </div>
+                </span>
               </button>
             </section>
           </div>
@@ -1108,30 +1126,29 @@ export function App() {
     return (
       <>
         {/* Unified Page Heading */}
-        <div className="pace-heading">
-          <div>
-            {pageHeader.eyebrow && <div className="pace-heading-date">{pageHeader.eyebrow}</div>}
-            <h1 style={isMobile ? { fontSize: 19 } : undefined}>{pageHeader.title}</h1>
-            {pageHeader.subtitle && <p>{pageHeader.subtitle}</p>}
-          </div>
-
-          {!isMobile ? (
-            <div className="pace-heading-actions">
-              <button type="button" className="ks-btn" onClick={openTrendShare}>
-                <Share2 size={14} /> 分享手记
-              </button>
-              <button
-                type="button"
-                className="ks-btn ks-btn-primary"
-                disabled={fitbitBusy}
-                onClick={() => void startFitbitSync(dashboard.connected ? "fetch" : "login")}
-              >
-                <RefreshCw size={14} className={fitbitBusy ? "ks-spin" : ""} />
-                {dashboard.connected ? (fitbitBusy ? "同步中…" : "同步 Fitbit") : "连接 Fitbit"}
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <CoverPlate
+          aria-label="页面概览"
+          compact={isMobile}
+          eyebrow={pageHeader.eyebrow}
+          title={pageHeader.title}
+          sub={pageHeader.subtitle}
+          actions={
+            !isMobile ? (
+              <>
+                <button type="button" className="ks-btn" onClick={openTrendShare}>
+                  <Share2 size={14} /> 分享手记
+                </button>
+                <button
+                  type="button"
+                  className="ks-btn ks-btn-primary"
+                  disabled={fitbitBusy}
+                  onClick={() => void startFitbitSync(dashboard.connected ? "fetch" : "login")}
+                >
+                  <RefreshCw size={14} className={fitbitBusy ? "ks-spin" : ""} />
+                  {dashboard.connected ? (fitbitBusy ? "同步中…" : "同步 Fitbit") : "连接 Fitbit"}
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
                 className="ks-btn"
@@ -1140,9 +1157,9 @@ export function App() {
               >
                 <Share2 size={13} /> 分享
               </button>
-            </div>
-          )}
-        </div>
+            )
+          }
+        />
 
         {/* Sync Status / Error Notice */}
         {syncNotice && (
@@ -1375,7 +1392,9 @@ export function App() {
                 className={`pace-mobile-tab ${active ? "is-active" : ""}`}
                 onClick={() => navigateView(item.key)}
               >
-                <IconComp size={18} strokeWidth={active ? 2.1 : 1.75} />
+                <span className="pace-mobile-tab-icon">
+                  <IconComp size={18} strokeWidth={active ? 2 : 1.7} />
+                </span>
                 <span>{item.mobileLabel}</span>
               </button>
             );
@@ -1431,6 +1450,7 @@ export function App() {
           </div>
         )}
 
+        {!collapsed && <div className="pace-nav-label">手记</div>}
         <nav className="pace-nav">
           {navItems.map((item) => {
             const IconComp = item.icon;
@@ -1458,21 +1478,13 @@ export function App() {
               disabled={fitbitBusy}
               onClick={() => void startFitbitSync(dashboard?.connected ? "fetch" : "login")}
             >
-              <Watch size={17} style={{ color: "var(--ks-accent-text)", flexShrink: 0 }} />
+              <span className="pace-device-icon">
+                <Watch size={17} />
+              </span>
               <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 650,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
+                <div className="pace-device-name">Fitbit Air</div>
+                <div className="pace-device-status">
                   <span className={`pace-device-dot ${dashboard?.connected ? "" : "is-offline"}`} />
-                  <span>Fitbit Air</span>
-                </div>
-                <div className="ks-sync-muted" style={{ fontSize: 10.5, marginTop: 2 }}>
                   {fitbitBusy
                     ? "同步中…"
                     : dashboard?.lastSync

@@ -30,11 +30,12 @@ export const STROKE_NAMES: Record<string, string> = {
   UNKNOWN: "未识别",
 };
 
+// Colours resolve through the theme (app.css --pace-stage-*), so the paper palette can mute them.
 export const SLEEP_STAGE_META = {
-  DEEP: { name: "深睡", color: "#5e4c96" },
-  LIGHT: { name: "浅睡", color: "#8876be" },
-  REM: { name: "快速眼动", color: "#b6a7dd" },
-  AWAKE: { name: "清醒", color: "#d9a96c" },
+  DEEP: { name: "深睡", color: "var(--pace-stage-deep, #5e4c96)" },
+  LIGHT: { name: "浅睡", color: "var(--pace-stage-light, #8876be)" },
+  REM: { name: "快速眼动", color: "var(--pace-stage-rem, #b6a7dd)" },
+  AWAKE: { name: "清醒", color: "var(--pace-stage-awake, #d9a96c)" },
 } as const;
 
 export const HR_ZONE_META = [

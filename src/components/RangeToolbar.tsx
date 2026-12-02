@@ -106,14 +106,13 @@ export function RangeToolbar({
                 key={day.date}
                 type="button"
                 className={`pace-day-pill ${active ? "is-active" : ""}`}
+                aria-pressed={active}
                 onClick={() => onSelectDate(day.date)}
               >
-                <span style={{ fontSize: 10.5, opacity: 0.78 }}>
-                  {day.date === today ? "今" : weekdayShort(day.date)}
+                <span className="pace-day-label">
+                  {day.date === today ? "今天" : isMobile ? weekdayShort(day.date) : `周${weekdayShort(day.date)}`}
                 </span>
-                <strong className="ks-tnum" style={{ fontSize: isMobile ? 13 : 15 }}>
-                  {Number(day.date.slice(8))}
-                </strong>
+                <strong className="pace-day-num ks-tnum">{Number(day.date.slice(8))}</strong>
                 <span className={`pace-day-dot ${hasData ? "has-data" : ""}`} />
               </button>
             );
