@@ -21,7 +21,7 @@ description: KeepPace 技术栈组成、双端布局以及与 keep-suite-kit 的
 
 KeepPace 与知序 KeepDesk、知衡 KeepWise 共同依赖 [keep-suite-kit](https://github.com/gameknife/keep-suite-kit)：
 
-- `@keep-suite/brand`：提供 `@3x` 静态固化品牌字标与多端图标。
+- `@keep-suite/brand`：提供 矢量 SVG 品牌字标与多端图标。
 - `@keep-suite/tokens`：提供玉瓷浅色 / 曜石深色 × 4 套共享色板（KeepPace 默认 `sage` 森系苔绿）。
 - `@keep-suite/ui`：提供 `OverlayTitlebar`、`BrandLockup`、`UtilityCluster`、`MobileHeader`、`FocusSheet` 与 `CosSyncPanel`。
 - `keep-tauri-core` & `keep-sync-cos`：统一便携路径解析、WebView2 隔离与端到端加密 COS 同步引擎。
