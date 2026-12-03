@@ -10,7 +10,7 @@ export default defineConfig({
   ignoreDeadLinks: true,
   head: [
     ['link', { rel: 'icon', type: 'image/png', href: `${base}brand/appicon_keeppace.png` }],
-    ['meta', { name: 'theme-color', content: '#4d8d60' }],
+    ['meta', { name: 'theme-color', content: '#2f5a3e' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: '知律 · KeepPace — 把手环里的数据，变成一本安静的健康手记' }],
     ['meta', { property: 'og:description', content: '步数、睡眠、心率、跑步轨迹和随手手记，从 Fitbit / Google Health 同步，保存在你自己的设备上。' }],

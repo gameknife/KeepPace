@@ -1,22 +1,32 @@
 ---
-title: Installation & Build Guide
-description: Run KeepPace portably on Windows, develop locally, or build desktop and Android packages
+title: Install, Updates & Build Guide
+description: Download KeepPace prebuilt releases, signed in-place auto-updates, local development, and Android builds
 ---
 
-# Installation & Build Guide
+# Install, Updates & Build Guide
 
-## Portable Usage (Windows)
+## Download & Run
 
-Double-click `KeepPace.exe` on Windows 10/11 x64 (requires Microsoft Edge WebView2 Runtime).
+Download the latest release from [GitHub Releases](https://github.com/gameknife/KeepPace/releases):
 
-- Automatically initializes `.private/app/health.sqlite` and `.private/webview/` alongside the executable.
-- To migrate personal data, close the app and copy `KeepPace.exe`, `.private/`, and `data/`.
-- To share the app cleanly with someone else, only the single `KeepPace.exe` file is needed.
+- **Windows 10/11 (x64)**: Download `KeepPace-windows-x64.exe`, drop it into any writable folder and double-click to launch (portable, requires Microsoft Edge WebView2 Runtime). Automatically initializes `.private/app/health.sqlite` and `.private/webview/` beside the executable.
+- **macOS 11+ (Apple silicon & Intel)**: Download `KeepPace-macos-universal.dmg` and drag `KeepPace.app` into Applications.
 
-## Prerequisites
+> **First launch on macOS**: The app is not notarized by Apple yet. Right-click `KeepPace.app` in Finder and choose **Open** (or run `xattr -cr /Applications/KeepPace.app` if macOS reports it as damaged).
 
-- Node.js 24+
-- Rust stable toolchain
+## Signed Built-in Updates
+
+Desktop builds include an in-place updater powered by `keep-tauri-core`:
+
+- Checks GitHub Releases (`latest.json`) on startup and prompts through the built-in `UpdatePrompt`.
+- Verifies every download against the embedded Keep Suite `minisign` public key before installing.
+- Replaces the `.exe` or `.app` bundle atomically in place while preserving your local health database and OAuth tokens.
+
+## Build from Source
+
+### Prerequisites
+
+- Node.js 24+ and Rust stable toolchain
 - Sibling checkout of [keep-suite-kit](https://github.com/gameknife/keep-suite-kit):
 
 ```bash
@@ -24,7 +34,7 @@ git clone https://github.com/gameknife/keep-suite-kit.git ../keep-suite-kit
 cd ../keep-suite-kit && npm install && npm run build
 ```
 
-## Local Development & Tests
+### Local Development & Tests
 
 ```bash
 npm install
@@ -34,7 +44,7 @@ npm run test:rust   # Rust unit tests (OAuth callback & health.sqlite cross-devi
 npx tauri dev
 ```
 
-## Windows Single-Executable Build
+### Windows Single-Executable Build
 
 ```powershell
 # Optional: embed Google Desktop OAuth client JSON into the binary
@@ -44,7 +54,7 @@ npx tauri dev
 .\scripts\build-app.ps1
 ```
 
-## Android Build
+### Android Build
 
 Requires JDK 17, Android SDK/NDK, `adb`, and Rust target `aarch64-linux-android`.
 
