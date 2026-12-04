@@ -66,6 +66,7 @@ interface HeatmapGridResult {
     shortName: string;
     color: string;
     totalLabel: string;
+    trackStreak?: boolean;
     palette: string[];
     formatValue: (v: number) => string;
     formatTotal: (v: number) => { number: string; unit: string };
@@ -84,7 +85,7 @@ interface HeatmapGridResult {
     average: number | null;
     maxDay: { date: string; value: number } | null;
     maxDayLabel: string;
-    longestStreak: number;
+    longestStreak: number | null;
   };
 }
 
@@ -181,9 +182,12 @@ export function AnnualHeatmap({
     {
       label: "日均",
       value: privacyMasked ? ["••", ""] : valid(stats.average) ? splitUnit(info.formatAvg(stats.average)) : ["—", ""],
+      title: stats.recordedDays ? `仅统计有记录的 ${stats.recordedDays} 天` : undefined,
     },
     { label: "记录天数", value: [String(stats.recordedDays), "天"] },
-    { label: "最长连续", value: [String(stats.longestStreak), "天"] },
+    ...(stats.longestStreak !== null
+      ? [{ label: "最长连续", value: [String(stats.longestStreak), "天"] as [string, string] }]
+      : []),
     {
       label: "单日最高",
       value: privacyMasked ? ["••", ""] : stats.maxDay ? splitUnit(info.formatValue(stats.maxDay.value)) : ["—", ""],

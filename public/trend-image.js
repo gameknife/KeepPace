@@ -1,7 +1,7 @@
 import { routeGeometry } from './route-geometry.js';
 import { formatPace } from './pace.js';
 import { isWalkingType, workoutDisplay } from './assistant.js';
-import { availableHeatmapYears, buildHeatmapGrid, HEATMAP_METRICS } from './heatmap.js';
+import { availableHeatmapYears, buildHeatmapGrid, hasMetricReading, HEATMAP_METRICS } from './heatmap.js';
 
 const dayMs = 86400000;
 const number = (value, digits = 2) => value.toLocaleString('zh-CN', { maximumFractionDigits: digits });
@@ -27,7 +27,7 @@ export function shareReadings(data, metric, from, to) {
     }
   } else values = new Map(data.days.map(day => [day.date, day[metric]]));
   return Array.from(values, ([date, value]) => ({ date, value }))
-    .filter(point => point.date >= from && point.date <= to && Number.isFinite(point.value))
+    .filter(point => point.date >= from && point.date <= to && hasMetricReading(metric, point.value))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -51,6 +51,120 @@ export function trendPath(points, smooth) {
   const commands = smooth ? cubicSpans(points).map(span => 'C' + span.join(','))
     : points.slice(1).map(point => 'L' + point.join(','));
   return ['M' + points[0].join(','), ...commands].join(' ');
+}
+
+/**
+ * Build a continuous chart series from calendar days:
+ * - Only recorded days (excluding missing/unworn days) enter `measured` and rolling 7-day averages.
+ * - Non-weight spans crossing missing days are flagged with `gapBefore: true` so curves interpolate
+ *   across missing days without leaving blanks while visually distinguishing interpolated segments.
+ */
+export function buildTrendSeries(days, metric, { denseThreshold = 30 } = {}) {
+  const isWeight = metric === 'weight';
+  const measured = [];
+  for (let index = 0; index < days.length; index++) {
+    const value = days[index]?.[metric];
+    if (hasMetricReading(metric, value)) {
+      measured.push({ date: days[index].date, index, value });
+    }
+  }
+  const dense = measured.length > denseThreshold;
+  const averaged = dense && !isWeight;
+  let hasGaps = false;
+
+  const points = measured.map((pt, idx) => {
+    let displayValue = pt.value;
+    if (averaged) {
+      let sum = 0;
+      let count = 0;
+      for (let j = idx; j >= 0 && pt.index - measured[j].index <= 3; j--) {
+        sum += measured[j].value;
+        count++;
+      }
+      for (let j = idx + 1; j < measured.length && measured[j].index - pt.index <= 3; j++) {
+        sum += measured[j].value;
+        count++;
+      }
+      displayValue = count ? sum / count : pt.value;
+    }
+    const gapBefore = idx > 0 && !isWeight && pt.index > measured[idx - 1].index + 1;
+    if (gapBefore) hasGaps = true;
+    return {
+      date: pt.date,
+      index: pt.index,
+      value: pt.value,
+      displayValue,
+      gapBefore,
+    };
+  });
+
+  return { measured, points, dense, averaged, hasGaps };
+}
+
+/** Split a continuous curve into full (for area fill), solid (consecutive), and dashed (interpolated) SVG paths. */
+export function trendPaths(points, smooth, gapBeforeFlags = []) {
+  if (!points.length) {
+    return { fullPath: '', solidPath: '', dashedPath: '', spans: [], hasGaps: false };
+  }
+  const fmt = ([x, y]) => `${x},${y}`;
+  if (points.length === 1) {
+    const start = 'M' + fmt(points[0]);
+    return { fullPath: start, solidPath: start, dashedPath: '', spans: [], hasGaps: false };
+  }
+  const spans = smooth ? cubicSpans(points) : null;
+  const fullParts = ['M' + fmt(points[0])];
+  const solidParts = [];
+  const dashedParts = [];
+  let prevTarget = null;
+  let hasGaps = false;
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const cmd = spans ? 'C' + spans[i].join(',') : 'L' + fmt(points[i + 1]);
+    fullParts.push(cmd);
+    const isGap = Boolean(gapBeforeFlags[i + 1]);
+    if (isGap) hasGaps = true;
+    const target = isGap ? dashedParts : solidParts;
+    if (target !== prevTarget) target.push('M' + fmt(points[i]));
+    target.push(cmd);
+    prevTarget = target;
+  }
+
+  return {
+    fullPath: fullParts.join(' '),
+    solidPath: solidParts.join(' '),
+    dashedPath: dashedParts.join(' '),
+    spans: spans ?? [],
+    hasGaps,
+  };
+}
+
+/** Locate and linearly interpolate an interior missing day between two recorded points. */
+export function interpolateSeriesAt(points, dayIndex) {
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (dayIndex > a.index && dayIndex < b.index) {
+      const t = (dayIndex - a.index) / (b.index - a.index);
+      return {
+        segIdx: i,
+        t,
+        value: a.value + t * (b.value - a.value),
+        displayValue: a.displayValue + t * (b.displayValue - a.displayValue),
+      };
+    }
+  }
+  return null;
+}
+
+/** Evaluate the exact SVG y coordinate on segment `segIdx` at parameter `t` in [0, 1]. */
+export function evaluateCurveY(xy, spans, segIdx, t) {
+  if (spans && spans.length > segIdx) {
+    const y1 = xy[segIdx][1];
+    const [, c1y, , c2y, , y2] = spans[segIdx];
+    const u = 1 - t;
+    return u * u * u * y1 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y2;
+  }
+  return xy[segIdx][1] + t * (xy[segIdx + 1][1] - xy[segIdx][1]);
 }
 
 const monthDay = date => Number(date.slice(5, 7)) + '月' + Number(date.slice(8)) + '日';
@@ -559,7 +673,10 @@ export function drawHeatmapCard(canvas, grid, caption, photo) {
 
   // Card footer: description + legend
   const legendY = cardY + cardH - 18;
-  text(`${info.description} · 活跃 ${stats.activeDays} 天`, cardX + 18, legendY, 11, muted, sans, 'left', 420);
+  const footerMeta = info.trackStreak === false
+    ? `${info.description} · 共记录 ${stats.recordedDays} 天`
+    : `${info.description} · 活跃 ${stats.activeDays} 天`;
+  text(footerMeta, cardX + 18, legendY, 11, muted, sans, 'left', 420);
   const swatchSize = 9.5, swatchGap = 3.5;
   const rightEdge = cardX + cardW - 18;
   text('高', rightEdge, legendY, 10, muted, sans, 'right', 20);
@@ -577,16 +694,17 @@ export function drawHeatmapCard(canvas, grid, caption, photo) {
   // Stats strip
   const statsY = 368;
   const statCols = [
-    ['记录天数', `${stats.recordedDays} 天`, `活跃 ${stats.activeDays} 天`],
-    ['日均', stats.average !== null ? info.formatAvg(stats.average) : '—', '按已记录日期统计'],
+    ['记录天数', `${stats.recordedDays} 天`, info.trackStreak === false ? '有记录的夜晚' : `活跃 ${stats.activeDays} 天`],
+    ['日均', stats.average !== null ? info.formatAvg(stats.average) : '—', '仅统计有记录日期'],
     ['单日最高', stats.maxDay ? info.formatValue(stats.maxDay.value) : '—', stats.maxDay ? monthDay(stats.maxDay.date) : '—'],
-    ['最长连续', `${stats.longestStreak} 天`, '连续活跃天数'],
+    ...(stats.longestStreak !== null ? [['最长连续', `${stats.longestStreak} 天`, '连续活跃天数']] : []),
   ];
+  const colSpan = Math.floor(728 / statCols.length);
   statCols.forEach(([label, val, sub], idx) => {
-    const sx = 36 + idx * 184;
-    text(label, sx, statsY, 11, muted, sans, 'left', 170);
-    text(val, sx, statsY + 25, 20, ink, serif, 'left', 174);
-    text(sub, sx, statsY + 42, 10, '#7b8d7e', sans, 'left', 174);
+    const sx = 36 + idx * colSpan;
+    text(label, sx, statsY, 11, muted, sans, 'left', colSpan - 14);
+    text(val, sx, statsY + 25, 20, ink, serif, 'left', colSpan - 10);
+    text(sub, sx, statsY + 42, 10, '#7b8d7e', sans, 'left', colSpan - 10);
   });
 
   // Optional caption

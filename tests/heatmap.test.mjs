@@ -4,6 +4,7 @@ import {
   availableHeatmapYears,
   buildHeatmapGrid,
   computeThresholds,
+  hasMetricReading,
   heatmapValues,
   intensityLevel,
 } from '../public/heatmap.js';
@@ -78,4 +79,41 @@ test('intensityLevel handles empty, zero, single positive value, and spread valu
   const single = computeThresholds([10000], 'steps', { stepsGoal: 10000 });
   assert.equal(intensityLevel(10000, single), 4);
   assert.equal(intensityLevel(2000, single), 1);
+});
+
+test('annual sleep heatmap omits consecutive streak and excludes missing or zero-minute nights from averages', () => {
+  assert.equal(hasMetricReading('sleep', 0), false);
+  assert.equal(hasMetricReading('sleep', null), false);
+  assert.equal(hasMetricReading('sleep', 420), true);
+  assert.equal(hasMetricReading('hrv', 0), false);
+  assert.equal(hasMetricReading('rhr', 0), false);
+  assert.equal(hasMetricReading('steps', 0), true);
+
+  const data = {
+    today: '2026-11-10',
+    preferences: { stepsGoal: 10000, sleepGoal: 480 },
+    days: [
+      { date: '2026-11-01', sleep: 420 },
+      { date: '2026-11-02', sleep: 480 },
+      { date: '2026-11-03', sleep: null }, // band not worn
+      { date: '2026-11-04', sleep: 0 },    // invalid zero sleep
+      // 2026-11-05 missing entirely
+      { date: '2026-11-06', sleep: 450 },
+    ],
+    workouts: [],
+  };
+
+  assert.deepEqual([...heatmapValues(data, 'sleep')], [
+    ['2026-11-01', 420],
+    ['2026-11-02', 480],
+    ['2026-11-06', 450],
+  ]);
+
+  const sleepYear = buildHeatmapGrid(data, 'sleep', '2026');
+  assert.equal(sleepYear.info.trackStreak, false);
+  assert.equal(sleepYear.stats.longestStreak, null);
+  assert.equal(sleepYear.stats.recordedDays, 3);
+  assert.equal(sleepYear.stats.total, 1350);
+  assert.equal(sleepYear.stats.average, 450);
+  assert.deepEqual(sleepYear.stats.maxDay, { date: '2026-11-02', value: 480 });
 });

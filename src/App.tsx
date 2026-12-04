@@ -44,6 +44,7 @@ import {
   TAG_META,
   workoutDisplay,
 } from "../public/assistant.js";
+import { hasMetricReading } from "../public/heatmap.js";
 import {
   isMobileViewport,
   isTauriRuntime,
@@ -633,9 +634,9 @@ export function App() {
     }
     if (view === "sleep") {
       const parts: string[] = [];
-      if (valid(selectedDay.sleep)) parts.push(`主睡眠 ${durationText(selectedDay.sleep)}`);
-      if (valid(selectedDay.rhr)) parts.push(`静息心率 ${Math.round(selectedDay.rhr)}`);
-      if (valid(selectedDay.hrv)) parts.push(`HRV ${valueText(selectedDay.hrv, 1)} ms`);
+      if (hasMetricReading("sleep", selectedDay.sleep)) parts.push(`主睡眠 ${durationText(selectedDay.sleep)}`);
+      if (hasMetricReading("rhr", selectedDay.rhr)) parts.push(`静息心率 ${Math.round(selectedDay.rhr as number)}`);
+      if (hasMetricReading("hrv", selectedDay.hrv)) parts.push(`HRV ${valueText(selectedDay.hrv, 1)} ms`);
       return {
         eyebrow: coverDate(selectedDate, dashboard.today),
         title: "睡眠与恢复",
@@ -753,9 +754,9 @@ export function App() {
             const info = METRIC_INFO[key];
             if (!info) return null;
             const IconComp = METRIC_ICONS[key];
-            const val = selectedDay[key];
-            const prevVal = previous?.[key];
-            const delta = valid(val) && valid(prevVal) ? val - prevVal : null;
+            const val = hasMetricReading(key, selectedDay[key]) ? (selectedDay[key] as number) : null;
+            const prevVal = hasMetricReading(key, previous?.[key]) ? (previous?.[key] as number) : null;
+            const delta = val !== null && prevVal !== null ? val - prevVal : null;
 
             let caption = "";
             if (key === "steps" && selectedDate === dashboard.today && valid(val)) {
@@ -838,7 +839,7 @@ export function App() {
 
                 <div className="pace-metric-caption">{privacyMasked ? "已隐藏" : caption || "\u00a0"}</div>
 
-                {!isMobile && <Sparkline values={sparkVals} color={METRIC_COLORS[key]} />}
+                {!isMobile && <Sparkline values={sparkVals} metric={key} color={METRIC_COLORS[key]} />}
 
                 {key === "steps" && !isMobile && (
                   <>

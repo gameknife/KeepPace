@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assistantSignals, bodyMilestones, computeBmi, computeSleepDip, dailyBriefing,
-  isWalkingType, recoveryAssessment, sleepContextClues, tagCorrelations,
+  assistantSignals, bodyMilestones, computeBaselines, computeBmi, computeSleepDip, dailyBriefing,
+  isWalkingType, periodRecap, recoveryAssessment, sleepContextClues, tagCorrelations,
   weeklyAzmProgress, workoutDisplay,
 } from '../public/assistant.js';
 
@@ -169,4 +169,37 @@ test('recoveryAssessment, tagCorrelations, computeBmi, weeklyAzmProgress, and co
   assert.equal(dip.sleepAvg, 55);
   assert.equal(dip.belowRefPercent, 100);
   assert.ok(dip.dipPercent > 20);
+});
+
+test('baselines, periodRecap, and assistantSignals exclude missing and zero physiological days from averages', () => {
+  const days = [
+    { date: '2026-11-01', steps: 8000, sleep: 420, hrv: 40, rhr: 60 },
+    { date: '2026-11-02', steps: 9000, sleep: null, hrv: null, rhr: null },
+    { date: '2026-11-03', steps: 8500, sleep: 0, hrv: 0, rhr: 0 },
+    { date: '2026-11-04', steps: 9500, sleep: 480, hrv: 50, rhr: 56 },
+    { date: '2026-11-05', steps: 10000 },
+  ];
+  const baselines = computeBaselines(days, '2026-11-06', '2026-11-06');
+  assert.equal(baselines.sleep, 450);
+  assert.equal(baselines.hrv, 45);
+  assert.equal(baselines.rhr, 58);
+
+  const data = {
+    today: '2026-11-06',
+    preferences: { stepsGoal: 10000, sleepGoal: 480 },
+    days,
+    workouts: [],
+    weights: [],
+    notes: [],
+  };
+  const recap = periodRecap(data, days);
+  assert.equal(recap.sleepMean, 450);
+
+  const hrvOnlyDays = [
+    { date: '2026-11-01', hrv: 42 },
+    { date: '2026-11-02', hrv: null },
+    { date: '2026-11-03', hrv: 48 },
+  ];
+  const signals = assistantSignals({ ...data, days: hrvOnlyDays }, hrvOnlyDays, '2026-11-03');
+  assert.match(signals[1].title, /HRV 均 45 ms/);
 });

@@ -1,8 +1,8 @@
 import { routeGeometry } from '/route-geometry.js';
 import { createRouteMap } from '/route-map.js';
 import { estimatePointPaces, formatPace } from '/pace.js';
-import { dailyWeights, openHeatmapShare, openRouteShare, openShare, trendPath } from '/trend-image.js';
-import { availableHeatmapYears, buildHeatmapGrid, HEATMAP_METRICS, HEATMAP_METRIC_KEYS } from '/heatmap.js';
+import { buildTrendSeries, dailyWeights, openHeatmapShare, openRouteShare, openShare, trendPaths } from '/trend-image.js';
+import { availableHeatmapYears, buildHeatmapGrid, hasMetricReading, HEATMAP_METRICS, HEATMAP_METRIC_KEYS } from '/heatmap.js';
 import {
   assistantSignals, bodyMilestones, computeBaselines, computeBmi, computeSleepDip,
   dailyBriefing, isWalkingType, periodRecap, recoveryAssessment, relativeSyncText,
@@ -319,19 +319,19 @@ function metricCards() {
       else caption = `比平时${diff > 0 ? '高' : '低'} ${key === 'sleep' ? Math.round(Math.abs(diff)) + ' 分钟' : valueText(Math.abs(diff), key === 'hrv' ? 1 : 0)}`;
     }
     const values = periodDays().slice(-7).map(item => item[key]);
-    return `<button class="metric-card ${info.color} ${state.metric === key ? 'metric-active' : ''}" data-metric="${key}" aria-label="查看${info.name}趋势"><div class="metric-label"><span class="metric-icon">${icon(info.icon)}</span>${info.name}${key === 'hrv' ? '<span class="metric-abbr">HRV</span>' : ''}</div><div class="metric-number">${key === 'sleep' ? duration(value) : `${valueText(value, key === 'hrv' ? 1 : 0)}<small>${info.unit}</small>`}</div><div class="metric-caption">${caption || '&nbsp;'}</div><div class="metric-spark">${sparkline(values, info.color)}</div>${key === 'steps' ? `<div class="mini-progress"><i style="width:${Math.min(100, 100 * (value ?? 0) / preferences.stepsGoal)}%"></i></div><span class="goal-label">目标 ${valueText(preferences.stepsGoal)} 步</span>` : ''}</button>`;
+    return `<button class="metric-card ${info.color} ${state.metric === key ? 'metric-active' : ''}" data-metric="${key}" aria-label="查看${info.name}趋势"><div class="metric-label"><span class="metric-icon">${icon(info.icon)}</span>${info.name}${key === 'hrv' ? '<span class="metric-abbr">HRV</span>' : ''}</div><div class="metric-number">${key === 'sleep' ? duration(value) : `${valueText(value, key === 'hrv' ? 1 : 0)}<small>${info.unit}</small>`}</div><div class="metric-caption">${caption || '&nbsp;'}</div><div class="metric-spark">${sparkline(values, info.color, key)}</div>${key === 'steps' ? `<div class="mini-progress"><i style="width:${Math.min(100, 100 * (value ?? 0) / preferences.stepsGoal)}%"></i></div><span class="goal-label">目标 ${valueText(preferences.stepsGoal)} 步</span>` : ''}</button>`;
   }).join('')}</section>`;
 }
 
-function sparkline(values, color) {
-  const present = values.filter(valid);
-  if (!present.length) return '';
-  const min = Math.min(...present), span = Math.max(...present) - min || 1;
-  const points = values.map((value, index) => valid(value) ? `${index * 17},${32 - (value - min) / span * 24}` : null);
-  const segments = []; let current = [];
-  for (const point of points) { if (point === null) { if (current.length) segments.push(current); current = []; } else current.push(point); }
-  if (current.length) segments.push(current);
-  return `<svg viewBox="-2 -2 108 40" class="spark ${color}" aria-hidden="true">${segments.map(segment => `<polyline points="${segment.join(' ')}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}</svg>`;
+function sparkline(values, color, metric) {
+  const measured = values.flatMap((value, index) => (metric ? hasMetricReading(metric, value) : valid(value)) ? [{ index, value }] : []);
+  if (measured.length < 2) return '';
+  const vals = measured.map(p => p.value);
+  const min = Math.min(...vals), span = Math.max(...vals) - min || 1;
+  const xy = measured.map(p => [p.index * 17, 32 - (p.value - min) / span * 24]);
+  const gapFlags = measured.map((p, idx) => idx > 0 && p.index > measured[idx - 1].index + 1);
+  const { solidPath, dashedPath } = trendPaths(xy, true, gapFlags);
+  return `<svg viewBox="-2 -2 108 40" class="spark ${color}" aria-hidden="true">${solidPath ? `<path d="${solidPath}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>` : ''}${dashedPath ? `<path d="${dashedPath}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-dasharray="4 3" stroke-opacity="0.6" stroke-linejoin="round" stroke-linecap="round"/>` : ''}</svg>`;
 }
 
 function quickCheckinPanel() {
@@ -565,7 +565,7 @@ function trendPanel(compact = false, allowedMetrics = Object.keys(metricInfo)) {
   if (!allowedMetrics.includes(state.metric)) state.metric = allowedMetrics[0];
   const info = metricInfo[state.metric];
   const days = periodDays();
-  const measured = days.filter(day => valid(day[state.metric]));
+  const measured = days.filter(day => hasMetricReading(state.metric, day[state.metric]));
   const completed = measured.filter(day => state.metric !== 'steps' || day.date < state.data.today);
   const mean = average(completed.map(day => day[state.metric]));
   return `<section class="panel trend-panel">
@@ -583,14 +583,12 @@ function trendPanel(compact = false, allowedMetrics = Object.keys(metricInfo)) {
 }
 
 function trendChart(days, info, metric = state.metric) {
-  const measured = days.flatMap((day, index) => valid(day[metric]) ? [{ ...day, index, value: day[metric] }] : []);
+  const compact = chartWidth.matches;
+  const { measured, points, dense, averaged } = buildTrendSeries(days, metric, { denseThreshold: compact ? 18 : 30 });
   const values = measured.map(day => day.value);
   if (!values.length) return '<div class="empty-state">这段时间还没有记录。</div>';
-  const compact = chartWidth.matches;
   const W = compact ? 340 : 760, H = 222, left = 42, right = 20, top = 22, bottom = 35;
   const weight = metric === 'weight';
-  const dense = measured.length > (compact ? 18 : 30);
-  const averaged = dense && !weight;
   const max = weight ? Math.ceil((Math.max(...values) + .5) * 2) / 2 : Math.max(...values, metric === 'steps' ? state.data.preferences.stepsGoal : 0) * 1.16 || 1;
   const min = weight ? Math.floor((Math.min(...values) - .5) * 2) / 2 : metric === 'steps' || metric === 'sleep' ? 0 : Math.max(0, Math.min(...values) - (Math.max(...values) - Math.min(...values) || 5) * .7);
   const x = index => left + index * (W - left - right) / Math.max(1, days.length - 1);
@@ -600,25 +598,15 @@ function trendChart(days, info, metric = state.metric) {
     const label = metric === 'steps' ? `${Math.round(value / 1000)}k` : metric === 'sleep' ? `${Math.round(value / 60)}h` : weight ? value.toFixed(1) : Math.round(value);
     return `<line x1="${left}" x2="${W - right}" y1="${y(value)}" y2="${y(value)}" class="chart-gridline"/><text x="${left - 12}" y="${y(value) + 4}" text-anchor="end" class="chart-axis">${label}</text>`;
   }).join('');
-  const segments = [];
-  for (const point of measured) {
-    const last = segments.at(-1);
-    if (!last || (!weight && point.index !== last.at(-1).index + 1)) segments.push([point]);
-    else last.push(point);
+  const xy = points.map(point => [x(point.index), y(point.displayValue)]);
+  let lines = '';
+  if (xy.length === 1) {
+    lines = dense ? `<circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="2.5" fill="var(--chart-color)"/>` : '';
+  } else {
+    const { fullPath, solidPath, dashedPath } = trendPaths(xy, weight || dense, points.map(point => point.gapBefore));
+    const fill = weight || !fullPath ? '' : `<path d="${fullPath} L${xy.at(-1)[0]},${H - bottom} L${xy[0][0]},${H - bottom} Z" fill="url(#chart-fill)"/>`;
+    lines = `${fill}${solidPath ? `<path class="trend-line" d="${solidPath}"/>` : ''}${dashedPath ? `<path class="trend-line trend-line-interpolated" d="${dashedPath}"/>` : ''}`;
   }
-  const lines = segments.map(segment => {
-    const points = segment.map((day, index) => {
-      const displayed = averaged ? average(segment.slice(Math.max(0, index - 3), index + 4).map(point => point.value)) : day.value;
-      return [x(day.index), y(displayed)];
-    });
-    if (points.length === 1) {
-      const [[cx, cy]] = points;
-      return dense ? `<circle cx="${cx}" cy="${cy}" r="2.5" fill="var(--chart-color)"/>` : '';
-    }
-    const path = trendPath(points, weight || dense);
-    const fill = weight ? '' : `<path d="${path} L${points.at(-1)[0]},${H - bottom} L${points[0][0]},${H - bottom} Z" fill="url(#chart-fill)"/>`;
-    return `${fill}<path class="trend-line" d="${path}"/>`;
-  }).join('');
   const divisions = Math.min(days.length - 1, compact ? 4 : 6);
   const labelIndices = Array.from({ length: divisions + 1 }, (_, index) => Math.round(index * (days.length - 1) / Math.max(1, divisions)));
   const labels = labelIndices.map(index => `<text x="${x(index)}" y="${H - 6}" text-anchor="middle" class="chart-axis">${Number(days[index].date.slice(5, 7))}/${Number(days[index].date.slice(8))}</text>`).join('');
@@ -1099,7 +1087,7 @@ function annualHeatmapPanel() {
         <div class="heatmap-aside-grid">
           <div><span>日均</span><strong>${valid(stats.average) ? escape(info.formatAvg(stats.average)) : '—'}</strong></div>
           <div><span>记录天数</span><strong>${stats.recordedDays} 天</strong></div>
-          <div><span>最长连续</span><strong>${stats.longestStreak} 天</strong></div>
+          ${stats.longestStreak !== null ? `<div><span>最长连续</span><strong>${stats.longestStreak} 天</strong></div>` : ''}
           <div><span>单日最高</span><strong title="${escape(stats.maxDayLabel)}">${stats.maxDay ? escape(info.formatValue(stats.maxDay.value)) : '—'}</strong></div>
         </div>
       </aside>

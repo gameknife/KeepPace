@@ -1,5 +1,21 @@
 const DAY_MS = 86400000;
 
+const POSITIVE_ONLY_METRICS = new Set([
+  'sleep',
+  'rhr',
+  'hrv',
+  'spo2',
+  'respiratoryRate',
+  'weight',
+  'totalCalories',
+]);
+
+/** Whether a day's reading counts as recorded (physiological metrics require > 0). */
+export function hasMetricReading(metric, value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  return POSITIVE_ONLY_METRICS.has(metric) ? value > 0 : true;
+}
+
 const formatNumber = (value, decimals = 0) =>
   value.toLocaleString('zh-CN', { maximumFractionDigits: decimals });
 
@@ -31,6 +47,7 @@ export const HEATMAP_METRICS = {
     formatAvg: v => `${formatNumber(Math.round(v))} 步`,
     totalLabel: '累计步数',
     heroLead: '累计走了',
+    trackStreak: true,
   },
   distance: {
     key: 'distance',
@@ -46,6 +63,7 @@ export const HEATMAP_METRICS = {
     formatAvg: v => `${formatNumber(v, 2)} km`,
     totalLabel: '累计锻炼距离',
     heroLead: '累计锻炼距离',
+    trackStreak: true,
   },
   calories: {
     key: 'calories',
@@ -61,6 +79,7 @@ export const HEATMAP_METRICS = {
     formatAvg: v => `${formatNumber(Math.round(v))} kcal`,
     totalLabel: '累计活动消耗',
     heroLead: '累计活动消耗',
+    trackStreak: true,
   },
   azm: {
     key: 'azm',
@@ -76,6 +95,7 @@ export const HEATMAP_METRICS = {
     formatAvg: v => `${formatNumber(v, 1)} 分钟`,
     totalLabel: '累计活跃区间',
     heroLead: '累计活跃区间',
+    trackStreak: true,
   },
   sleep: {
     key: 'sleep',
@@ -91,6 +111,7 @@ export const HEATMAP_METRICS = {
     formatAvg: v => formatMinutes(v),
     totalLabel: '累计睡眠',
     heroLead: '平均每晚睡了',
+    trackStreak: false,
   },
 };
 
@@ -101,7 +122,7 @@ export function heatmapValues(data, metric) {
   if (metric === 'steps' || metric === 'sleep' || metric === 'azm') {
     for (const day of data.days ?? []) {
       const value = day[metric];
-      if (Number.isFinite(value)) values.set(day.date, value);
+      if (hasMetricReading(metric, value)) values.set(day.date, value);
     }
     return values;
   }
@@ -198,12 +219,13 @@ export function buildHeatmapGrid(data, metric, scope = 'rolling') {
   const gridStart = shiftDate(startDate, -mondayIndex(startDate));
   const gridEnd = shiftDate(endDate, 6 - mondayIndex(endDate));
 
+  const trackStreak = info.trackStreak !== false;
   const inRangePositive = [];
   let recordedDays = 0;
   let activeDays = 0;
   let total = 0;
   let maxDay = null;
-  let longestStreak = 0;
+  let longestStreak = trackStreak ? 0 : null;
   let runningStreak = 0;
 
   for (let date = startDate; date <= endDate; date = shiftDate(date, 1)) {
@@ -215,12 +237,14 @@ export function buildHeatmapGrid(data, metric, scope = 'rolling') {
       if (value > 0) {
         activeDays++;
         inRangePositive.push(value);
-        runningStreak++;
-        if (runningStreak > longestStreak) longestStreak = runningStreak;
-      } else {
+        if (trackStreak) {
+          runningStreak++;
+          if (runningStreak > longestStreak) longestStreak = runningStreak;
+        }
+      } else if (trackStreak) {
         runningStreak = 0;
       }
-    } else {
+    } else if (trackStreak) {
       runningStreak = 0;
     }
   }

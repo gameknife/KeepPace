@@ -1,8 +1,12 @@
+import { hasMetricReading } from './heatmap.js';
+
 const valid = value => value !== null && value !== undefined && Number.isFinite(value);
 const average = values => {
   const numbers = values.filter(valid);
   return numbers.length ? numbers.reduce((sum, value) => sum + value, 0) / numbers.length : null;
 };
+const averageMetric = (days, key) =>
+  average(days.map(day => day?.[key]).filter(value => hasMetricReading(key, value)));
 const shiftDate = (date, delta) => new Date(Date.parse(`${date}T12:00:00Z`) + delta * 86400000).toISOString().slice(0, 10);
 const numText = (value, decimals = 0) => valid(value) ? value.toLocaleString('zh-CN', { maximumFractionDigits: decimals }) : '—';
 const shortDate = date => `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
@@ -84,25 +88,30 @@ export function computeBaselines(days, referenceDate, today) {
   const start = shiftDate(referenceDate, -30);
   const windowDays = days.filter(day => day.date >= start && day.date < referenceDate);
   const pool = windowDays.length >= 5 ? windowDays : days.filter(day => day.date < referenceDate);
-  const completedSteps = pool.filter(day => day.date < today && valid(day.steps)).map(day => day.steps);
+  const completedPool = pool.filter(day => day.date < today);
   return {
     daysCount: pool.length,
-    steps: average(completedSteps),
-    sleep: average(pool.map(day => day.sleep)),
-    rhr: average(pool.map(day => day.rhr)),
-    hrv: average(pool.map(day => day.hrv)),
-    respiratoryRate: average(pool.map(day => day.respiratoryRate)),
-    spo2: average(pool.map(day => day.spo2)),
-    sleepTempDelta: average(pool.map(day => day.sleepTempDelta)),
-    azm: average(pool.filter(day => day.date < today).map(day => day.azm)),
-    distanceKm: average(pool.filter(day => day.date < today).map(day => day.distanceKm)),
-    totalCalories: average(pool.filter(day => day.date < today).map(day => day.totalCalories)),
+    steps: averageMetric(completedPool, 'steps'),
+    sleep: averageMetric(pool, 'sleep'),
+    rhr: averageMetric(pool, 'rhr'),
+    hrv: averageMetric(pool, 'hrv'),
+    respiratoryRate: averageMetric(pool, 'respiratoryRate'),
+    spo2: averageMetric(pool, 'spo2'),
+    sleepTempDelta: averageMetric(pool, 'sleepTempDelta'),
+    azm: averageMetric(completedPool, 'azm'),
+    distanceKm: averageMetric(completedPool, 'distanceKm'),
+    totalCalories: averageMetric(completedPool, 'totalCalories'),
   };
 }
 
 export function recoveryAssessment(day, baselines) {
   if (!day) return { status: 'none', label: '暂无数据', summary: '', flags: [] };
-  const hasAny = [day.rhr, day.hrv, day.sleepTempDelta, day.respiratoryRate, day.spo2].some(valid);
+  const hasAny =
+    hasMetricReading('rhr', day.rhr) ||
+    hasMetricReading('hrv', day.hrv) ||
+    valid(day.sleepTempDelta) ||
+    hasMetricReading('respiratoryRate', day.respiratoryRate) ||
+    hasMetricReading('spo2', day.spo2);
   if (!hasAny) return { status: 'none', label: '暂无生理恢复数据', summary: '', flags: [] };
 
   const flags = [];
@@ -114,21 +123,21 @@ export function recoveryAssessment(day, baselines) {
       flags.push({ key: 'sleepTempDelta', tone: 'info', text: `皮肤温度较基线低 ${numText(day.sleepTempDelta, 2)}°C` });
     }
   }
-  if (valid(day.rhr) && valid(baselines.rhr)) {
+  if (hasMetricReading('rhr', day.rhr) && valid(baselines.rhr)) {
     const diff = day.rhr - baselines.rhr;
     if (diff >= 3) flags.push({ key: 'rhr', tone: 'warn', text: `静息心率偏高 +${Math.round(diff)} 次/分` });
     else if (diff <= -2) flags.push({ key: 'rhr', tone: 'good', text: `静息心率偏低 ${Math.round(diff)} 次/分` });
   }
-  if (valid(day.hrv) && valid(baselines.hrv)) {
+  if (hasMetricReading('hrv', day.hrv) && valid(baselines.hrv)) {
     const diff = day.hrv - baselines.hrv;
     if (diff <= -Math.max(5, baselines.hrv * 0.15)) flags.push({ key: 'hrv', tone: 'warn', text: `HRV 偏低 ${Math.round(diff)} ms` });
     else if (diff >= Math.max(5, baselines.hrv * 0.15)) flags.push({ key: 'hrv', tone: 'good', text: `HRV 充沛 +${Math.round(diff)} ms` });
   }
-  if (valid(day.respiratoryRate) && valid(baselines.respiratoryRate)) {
+  if (hasMetricReading('respiratoryRate', day.respiratoryRate) && valid(baselines.respiratoryRate)) {
     const diff = day.respiratoryRate - baselines.respiratoryRate;
     if (diff >= 1.5) flags.push({ key: 'respiratoryRate', tone: 'warn', text: `呼吸频率偏高 +${numText(diff, 1)} 次/分` });
   }
-  if (valid(day.spo2) && day.spo2 < 94) {
+  if (hasMetricReading('spo2', day.spo2) && day.spo2 < 94) {
     flags.push({ key: 'spo2', tone: 'warn', text: `夜间血氧偏低 ${numText(day.spo2, 1)}%` });
   }
 
@@ -151,8 +160,8 @@ export function tagCorrelations(data, minSamples = 2) {
     const others = days.filter(day => !noteByDate.get(day.date)?.tags?.includes(tag));
     if (tagged.length < minSamples || others.length < 3) continue;
     const diffOf = key => {
-      const a = average(tagged.map(d => d[key]));
-      const b = average(others.map(d => d[key]));
+      const a = averageMetric(tagged, key);
+      const b = averageMetric(others, key);
       return valid(a) && valid(b) ? a - b : null;
     };
     const sleepDiff = diffOf('sleep');
@@ -271,7 +280,7 @@ export function dailyBriefing(data, selectedDate, hour = localHour()) {
 
   if (selectedDate !== today) {
     const parts = [];
-    if (valid(day.sleep)) parts.push(`睡了 ${durationCompact(day.sleep)}`);
+    if (hasMetricReading('sleep', day.sleep)) parts.push(`睡了 ${durationCompact(day.sleep)}`);
     if (valid(day.steps)) parts.push(`走了 ${numText(day.steps)} 步`);
     const workoutPart = workouts.length
       ? `${workoutDisplay(workouts[0]).title}${valid(workouts[0].distanceKm) ? ` ${numText(workouts[0].distanceKm, 1)} km` : ''}${workouts.length > 1 ? ` 等 ${workouts.length} 次锻炼` : ''}`
@@ -292,11 +301,11 @@ export function dailyBriefing(data, selectedDate, hour = localHour()) {
     const first = workouts[0];
     details.push(`今天已完成 ${workoutDisplay(first).title}${valid(first.distanceKm) ? ` ${numText(first.distanceKm, 1)} km` : ''}${workouts.length > 1 ? ` 等 ${workouts.length} 次运动` : ''}`);
   }
-  if (valid(day.sleep) && valid(baselines.sleep)) {
+  if (hasMetricReading('sleep', day.sleep) && valid(baselines.sleep)) {
     const diff = Math.round(day.sleep - baselines.sleep);
     if (Math.abs(diff) >= 15) details.push(`比平时${diff > 0 ? '多' : '少'}睡 ${Math.abs(diff)} 分钟`);
   }
-  if (valid(day.rhr) && valid(baselines.rhr)) {
+  if (hasMetricReading('rhr', day.rhr) && valid(baselines.rhr)) {
     const rhrDiff = Math.round(day.rhr - baselines.rhr);
     if (rhrDiff <= -2) details.push(`静息心率 ${day.rhr}，恢复很稳`);
     else if (rhrDiff >= 3) details.push(`静息心率偏高（${day.rhr}），节奏可放缓`);
@@ -304,7 +313,7 @@ export function dailyBriefing(data, selectedDate, hour = localHour()) {
 
   // Morning: prioritize sleep & readiness
   if (hour >= 5 && hour < 11) {
-    if (valid(day.sleep)) {
+    if (hasMetricReading('sleep', day.sleep)) {
       const headline = `${greeting}，昨晚睡了 ${durationCompact(day.sleep)}。`;
       if (!details.length) {
         const diffGoal = Math.round(day.sleep - sleepGoal);
@@ -336,7 +345,7 @@ export function dailyBriefing(data, selectedDate, hour = localHour()) {
     return { headline, subline: [details[0], nudge].filter(Boolean).join(' · ') };
   }
 
-  if (valid(day.sleep)) {
+  if (hasMetricReading('sleep', day.sleep)) {
     return { headline: `${greeting}，昨晚睡了 ${durationCompact(day.sleep)}。`, subline: details.slice(0, 2).join(' · ') || '今天的数据正在路上' };
   }
   return { headline: `${greeting}，今天的数据还没同步过来。`, subline: streak >= 2 ? `此前已连续 ${streak} 天达标` : '同步后这里会更新今日状态' };
@@ -375,11 +384,15 @@ export function assistantSignals(data, periodDays, selectedDate) {
   }
 
   // 2. Sleep & Recovery vs baseline
-  const sleepMean = average(periodDays.map(day => day.sleep));
-  const rhrMean = average(periodDays.map(day => day.rhr));
-  const hrvMean = average(periodDays.map(day => day.hrv));
+  const sleepMean = averageMetric(periodDays, 'sleep');
+  const rhrMean = averageMetric(periodDays, 'rhr');
+  const hrvMean = averageMetric(periodDays, 'hrv');
   if (valid(sleepMean) || valid(rhrMean) || valid(hrvMean)) {
-    let title = valid(sleepMean) ? `均睡 ${durationCompact(sleepMean)}` : `静息心率均 ${Math.round(rhrMean)}`;
+    let title = valid(sleepMean)
+      ? `均睡 ${durationCompact(sleepMean)}`
+      : valid(rhrMean)
+      ? `静息心率均 ${Math.round(rhrMean)}`
+      : `HRV 均 ${numText(hrvMean, 1)} ms`;
     const bits = [];
     if (valid(sleepMean) && valid(baselines.sleep)) {
       const diff = Math.round(sleepMean - baselines.sleep);
@@ -414,8 +427,8 @@ export function assistantSignals(data, periodDays, selectedDate) {
 
   // 3. Life clue / milestone (cross-metric correlation or weight / walking highlight)
   const noteByDate = new Map(data.notes.map(note => [note.date, note]));
-  const lateSleep = data.days.filter(day => valid(day.sleep) && noteByDate.get(day.date)?.tags?.includes('late'));
-  const normalSleep = data.days.filter(day => valid(day.sleep) && !noteByDate.get(day.date)?.tags?.includes('late'));
+  const lateSleep = data.days.filter(day => hasMetricReading('sleep', day.sleep) && noteByDate.get(day.date)?.tags?.includes('late'));
+  const normalSleep = data.days.filter(day => hasMetricReading('sleep', day.sleep) && !noteByDate.get(day.date)?.tags?.includes('late'));
   const rangeWeights = data.weights.filter(record => record.date >= start && record.date <= end);
   const walksWithDist = periodWorkouts.filter(record => isWalkingType(record.type) && valid(record.distanceKm));
 
@@ -555,7 +568,7 @@ export function periodRecap(data, periodDays) {
   const stepsTotal = periodDays.reduce((sum, day) => sum + (valid(day.steps) ? day.steps : 0), 0);
   const workouts = data.workouts.filter(record => record.date >= start && record.date <= end);
   const gpsCount = workouts.filter(record => record.hasGps === true).length;
-  const sleepMean = average(periodDays.map(day => day.sleep));
+  const sleepMean = averageMetric(periodDays, 'sleep');
   const weights = data.weights.filter(record => record.date >= start && record.date <= end);
   const weightDelta = weights.length >= 2 ? weights.at(-1).kg - weights[0].kg : null;
   return {

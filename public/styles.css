@@ -17,6 +17,7 @@
 .trend-chart{cursor:crosshair;touch-action:pan-y}
 .trend-chart:focus-visible{outline:2px solid #869f75;outline-offset:2px;border-radius:6px}
 .trend-line{fill:none;stroke:var(--chart-color);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.trend-line-interpolated{stroke-dasharray:5 4;opacity:.68}
 .trend-point{fill:var(--chart-color);stroke:#fff;stroke-width:1.5;pointer-events:none}
 .trend-point[r="0"]{visibility:hidden}
 .trend-reading,.trend-smoothing{position:absolute;top:0;font-size:11px;line-height:1.5;pointer-events:none}

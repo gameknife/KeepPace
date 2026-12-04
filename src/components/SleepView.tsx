@@ -6,6 +6,7 @@ import {
   sleepContextClues,
   tagCorrelations,
 } from "../../public/assistant.js";
+import { hasMetricReading } from "../../public/heatmap.js";
 import type { HealthDashboard, HealthDay, MetricKey, SleepRecord } from "../types";
 import {
   dateLabel,
@@ -113,28 +114,32 @@ export function SleepView({
       .sort((a, b) => b.end.localeCompare(a.end));
   }, [dashboard.sleep, periodDays]);
 
+  const sleepVal = hasMetricReading("sleep", selectedDay.sleep) ? (selectedDay.sleep as number) : null;
+  const rhrVal = hasMetricReading("rhr", selectedDay.rhr) ? (selectedDay.rhr as number) : null;
+  const hrvVal = hasMetricReading("hrv", selectedDay.hrv) ? (selectedDay.hrv as number) : null;
+  const rrVal = hasMetricReading("respiratoryRate", selectedDay.respiratoryRate)
+    ? (selectedDay.respiratoryRate as number)
+    : null;
+  const spo2Val = hasMetricReading("spo2", selectedDay.spo2) ? (selectedDay.spo2 as number) : null;
+
   const sleepDiff =
-    valid(selectedDay.sleep) && valid(baselines.sleep)
-      ? Math.round(selectedDay.sleep - baselines.sleep)
+    sleepVal !== null && valid(baselines.sleep)
+      ? Math.round(sleepVal - baselines.sleep)
       : null;
   const rhrDiff =
-    valid(selectedDay.rhr) && valid(baselines.rhr)
-      ? Math.round(selectedDay.rhr - baselines.rhr)
+    rhrVal !== null && valid(baselines.rhr)
+      ? Math.round(rhrVal - baselines.rhr)
       : null;
   const hrvDiff =
-    valid(selectedDay.hrv) && valid(baselines.hrv)
-      ? Math.round(selectedDay.hrv - baselines.hrv)
+    hrvVal !== null && valid(baselines.hrv)
+      ? Math.round(hrvVal - baselines.hrv)
       : null;
 
-  const hasVitals = [
-    selectedDay.sleepTempDelta,
-    selectedDay.respiratoryRate,
-    selectedDay.spo2,
-  ].some(valid);
+  const hasVitals = [selectedDay.sleepTempDelta, rrVal, spo2Val].some(valid);
 
   const rrDiff =
-    valid(selectedDay.respiratoryRate) && valid(baselines.respiratoryRate)
-      ? selectedDay.respiratoryRate - baselines.respiratoryRate
+    rrVal !== null && valid(baselines.respiratoryRate)
+      ? rrVal - baselines.respiratoryRate
       : null;
 
   const timeline = useMemo(() => {
@@ -159,12 +164,12 @@ export function SleepView({
             <Moon size={14} style={{ color: "var(--ks-accent-2)" }} />
           </div>
           <div className="pace-metric-val ks-tnum">
-            {mask(fmtDurationCompact(selectedDay.sleep), "•• ••")}
+            {mask(fmtDurationCompact(sleepVal), "•• ••")}
           </div>
           <div className="ks-sync-muted" style={{ marginTop: 6 }}>
             {sleepDiff !== null && Math.abs(sleepDiff) >= 10
               ? `比平时${sleepDiff > 0 ? "多" : "少"} ${Math.abs(sleepDiff)} 分钟`
-              : valid(selectedDay.sleep)
+              : sleepVal !== null
               ? `目标 ${durationText(dashboard.preferences.sleepGoal)}`
               : "当天无记录"}
           </div>
@@ -176,7 +181,7 @@ export function SleepView({
             <Heart size={14} style={{ color: "#e07a5f" }} />
           </div>
           <div className="pace-metric-val ks-tnum">
-            {mask(valueText(selectedDay.rhr), "••")}
+            {mask(valueText(rhrVal), "••")}
             <small>次/分</small>
           </div>
           <div className="ks-sync-muted" style={{ marginTop: 6 }}>
@@ -194,7 +199,7 @@ export function SleepView({
             <Activity size={14} style={{ color: "#3b82f6" }} />
           </div>
           <div className="pace-metric-val ks-tnum">
-            {mask(valueText(selectedDay.hrv, 1), "••")}
+            {mask(valueText(hrvVal, 1), "••")}
             <small>毫秒</small>
           </div>
           <div className="ks-sync-muted" style={{ marginTop: 6 }}>
@@ -247,8 +252,8 @@ export function SleepView({
                 <span>呼吸频率</span>
                 <strong>
                   {mask(
-                    valid(selectedDay.respiratoryRate)
-                      ? `${valueText(selectedDay.respiratoryRate, 1)} 次/分`
+                    rrVal !== null
+                      ? `${valueText(rrVal, 1)} 次/分`
                       : "—",
                   )}
                 </strong>
@@ -263,7 +268,7 @@ export function SleepView({
               <div className="pace-mini-stat">
                 <span>夜间血氧 SpO2</span>
                 <strong>
-                  {mask(valid(selectedDay.spo2) ? `${valueText(selectedDay.spo2, 1)} %` : "—")}
+                  {mask(spo2Val !== null ? `${valueText(spo2Val, 1)} %` : "—")}
                 </strong>
                 <small>
                   {valid(selectedDay.spo2Min) && valid(selectedDay.spo2Max)
@@ -497,16 +502,16 @@ export function SleepView({
                 <dt>睡眠目标</dt>
                 <dd>{durationText(dashboard.preferences.sleepGoal)}</dd>
               </div>
-              {valid(selectedDay.spo2) && (
+              {spo2Val !== null && (
                 <div>
                   <dt>夜间血氧</dt>
-                  <dd>{mask(`${valueText(selectedDay.spo2, 1)}%`)}</dd>
+                  <dd>{mask(`${valueText(spo2Val, 1)}%`)}</dd>
                 </div>
               )}
-              {valid(selectedDay.respiratoryRate) && (
+              {rrVal !== null && (
                 <div>
                   <dt>呼吸频率</dt>
-                  <dd>{mask(`${valueText(selectedDay.respiratoryRate, 1)} 次/分`)}</dd>
+                  <dd>{mask(`${valueText(rrVal, 1)} 次/分`)}</dd>
                 </div>
               )}
               {valid(selectedDay.sleepTempDelta) && (

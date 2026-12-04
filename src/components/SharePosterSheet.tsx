@@ -693,6 +693,7 @@ function drawHeatmapPoster(
     info: {
       name: string;
       heroLead: string;
+      trackStreak?: boolean;
       formatTotal: (v: number) => { number: string; unit: string };
       formatAvg: (v: number) => string;
       formatValue: (v: number) => string;
@@ -704,7 +705,7 @@ function drawHeatmapPoster(
       total: number;
       average: number | null;
       maxDay: { date: string; value: number } | null;
-      longestStreak: number;
+      longestStreak: number | null;
     };
   };
   if (!grid.stats.recordedDays) return false;
@@ -773,8 +774,9 @@ function drawHeatmapPoster(
 
   const facts = [
     stats.average !== null ? `日均 ${info.formatAvg(stats.average)}` : "",
+    info.trackStreak === false && stats.recordedDays ? `记录 ${stats.recordedDays} 天` : "",
     stats.maxDay ? `单日最高 ${info.formatValue(stats.maxDay.value)}（${monthDay(stats.maxDay.date)}）` : "",
-    stats.longestStreak ? `最长连续 ${stats.longestStreak} 天` : "",
+    info.trackStreak !== false && stats.longestStreak ? `最长连续 ${stats.longestStreak} 天` : "",
   ].filter(Boolean);
   setText(ctx, 400, 13, t.ink2);
   ctx.fillText(facts.join(" · "), cx, py + ph + 28, pw);

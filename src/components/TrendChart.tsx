@@ -1,6 +1,12 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Activity, Footprints, Heart, Moon } from "lucide-react";
-import { trendPath } from "../../public/trend-image.js";
+import { hasMetricReading } from "../../public/heatmap.js";
+import {
+  buildTrendSeries,
+  evaluateCurveY,
+  interpolateSeriesAt,
+  trendPaths,
+} from "../../public/trend-image.js";
 import type { HealthDay, MetricKey } from "../types";
 import {
   average,
@@ -17,40 +23,33 @@ const COLOR_MAP: Record<string, string> = {
   blue: "var(--pace-metric-hrv)",
 };
 
-/** Full-width, hairline sparkline drawn as a soft curve (gaps split the line). */
+/** Full-width, hairline sparkline drawn as a soft curve (missing interior days are interpolated). */
 export function Sparkline({
   values,
+  metric,
   color = "var(--ks-accent)",
 }: {
   values: Array<number | null | undefined>;
+  metric?: MetricKey | "weight";
   color?: string;
 }) {
-  const present = values.filter(valid);
-  if (present.length < 2) return null;
+  const measured = values.flatMap((v, i) =>
+    (metric ? hasMetricReading(metric, v) : valid(v)) ? [{ index: i, value: v as number }] : [],
+  );
+  if (measured.length < 2) return null;
   const W = 200;
   const H = 30;
   const pad = 3;
-  const min = Math.min(...present);
-  const max = Math.max(...present);
+  const vals = measured.map((p) => p.value);
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
   const span = Math.max(1, max - min);
-  const segments: Array<Array<[number, number]>> = [];
-  let cur: Array<[number, number]> = [];
-  values.forEach((v, i) => {
-    if (!valid(v)) {
-      if (cur.length) segments.push(cur);
-      cur = [];
-    } else {
-      cur.push([(i / Math.max(1, values.length - 1)) * W, H - pad - ((v - min) / span) * (H - 2 * pad)]);
-    }
-  });
-  if (cur.length) segments.push(cur);
-  const curve = (pts: Array<[number, number]>) =>
-    pts.reduce((d, [x, y], i) => {
-      if (i === 0) return `M${x.toFixed(1)} ${y.toFixed(1)}`;
-      const [px, py] = pts[i - 1];
-      const cx = ((px + x) / 2).toFixed(1);
-      return `${d} C${cx} ${py.toFixed(1)} ${cx} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    }, "");
+  const xy: Array<[number, number]> = measured.map((p) => [
+    (p.index / Math.max(1, values.length - 1)) * W,
+    H - pad - ((p.value - min) / span) * (H - 2 * pad),
+  ]);
+  const gapFlags = measured.map((p, idx) => idx > 0 && p.index > measured[idx - 1].index + 1);
+  const { solidPath, dashedPath } = trendPaths(xy, true, gapFlags);
   return (
     <svg
       className="pace-sparkline"
@@ -58,18 +57,29 @@ export function Sparkline({
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      {segments.map((seg, idx) =>
-        seg.length > 1 ? (
-          <path
-            key={idx}
-            d={curve(seg)}
-            fill="none"
-            stroke={color}
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        ) : null,
+      {solidPath && (
+        <path
+          d={solidPath}
+          fill="none"
+          stroke={color}
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+      {dashedPath && (
+        <path
+          d={dashedPath}
+          fill="none"
+          stroke={color}
+          strokeWidth="1.4"
+          strokeDasharray="3 3"
+          strokeOpacity="0.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
       )}
     </svg>
   );
@@ -88,6 +98,18 @@ export interface TrendChartProps {
   onSelectDate: (date: string) => void;
 }
 
+type InspectTarget =
+  | { kind: "measured"; measuredIdx: number }
+  | { kind: "interpolated"; dayIndex: number; date: string; value: number; cy: number };
+
+interface SeriesPoint {
+  date: string;
+  index: number;
+  value: number;
+  displayValue: number;
+  gapBefore: boolean;
+}
+
 export function TrendChart({
   days,
   metric,
@@ -102,15 +124,24 @@ export function TrendChart({
 }: TrendChartProps) {
   const gradId = useId();
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [inspectIdx, setInspectIdx] = useState<number | null>(null);
+  const [inspect, setInspect] = useState<InspectTarget | null>(null);
 
-  const measured = useMemo(
+  const series = useMemo(
     () =>
-      days.flatMap((day, index) => {
-        const val = day[metric];
-        return valid(val) ? [{ date: day.date, index, value: val }] : [];
-      }),
-    [days, metric],
+      buildTrendSeries(days, metric, { denseThreshold: isMobile ? 18 : 30 }) as {
+        measured: Array<{ date: string; index: number; value: number }>;
+        points: SeriesPoint[];
+        dense: boolean;
+        averaged: boolean;
+        hasGaps: boolean;
+      },
+    [days, metric, isMobile],
+  );
+  const { measured, points, dense, averaged, hasGaps } = series;
+
+  const measuredByDayIndex = useMemo(
+    () => new Map(points.map((p, idx) => [p.index, idx])),
+    [points],
   );
 
   if (!measured.length) {
@@ -126,8 +157,6 @@ export function TrendChart({
   const bottom = 34;
 
   const isWeight = metric === "weight";
-  const dense = measured.length > (isMobile ? 18 : 30);
-  const averaged = dense && !isWeight;
 
   const rawMax = Math.max(...values);
   const rawMin = Math.min(...values);
@@ -144,34 +173,42 @@ export function TrendChart({
   const y = (value: number) => top + (1 - (value - min) / Math.max(0.001, max - min)) * (H - top - bottom);
 
   const strokeColor = COLOR_MAP[color] ?? "var(--ks-accent)";
-
-  const segments: Array<typeof measured> = [];
-  for (const pt of measured) {
-    const last = segments.at(-1);
-    if (!last || (!isWeight && pt.index !== last.at(-1)!.index + 1)) {
-      segments.push([pt]);
-    } else {
-      last.push(pt);
-    }
-  }
+  const xy: Array<[number, number]> = points.map((p) => [x(p.index), y(p.displayValue)]);
+  const smooth = isWeight || dense;
+  const { fullPath, solidPath, dashedPath, spans } = trendPaths(
+    xy,
+    smooth,
+    points.map((p) => p.gapBefore),
+  ) as {
+    fullPath: string;
+    solidPath: string;
+    dashedPath: string;
+    spans: number[][];
+    hasGaps: boolean;
+  };
 
   const divisions = Math.min(Math.max(1, days.length - 1), isMobile ? 4 : 6);
   const labelIndices = Array.from({ length: divisions + 1 }, (_, i) =>
     Math.round((i * (days.length - 1)) / Math.max(1, divisions)),
   );
 
-  const formatReading = (pt: { date: string; value: number }) => {
+  const formatMetricValue = (val: number) =>
+    metric === "sleep"
+      ? durationText(val)
+      : `${valueText(val, metric === "hrv" || isWeight ? 1 : 0)} ${unit}`;
+
+  const formatReading = (target: InspectTarget) => {
+    if (target.kind === "interpolated") {
+      if (privacyMasked) return `${target.date} · 无记录`;
+      return `${target.date} · 无记录 · 插值约 ${formatMetricValue(target.value)}`;
+    }
+    const pt = measured[target.measuredIdx];
+    if (!pt) return "";
     if (privacyMasked) return `${pt.date} · ••••`;
-    if (metric === "sleep") return `${pt.date} · ${durationText(pt.value)}`;
-    return `${pt.date} · ${valueText(pt.value, metric === "hrv" || isWeight ? 1 : 0)} ${unit}`;
+    return `${pt.date} · ${formatMetricValue(pt.value)}`;
   };
 
-  const locate = (clientX: number) => {
-    const svg = svgRef.current;
-    if (!svg) return 0;
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width) return 0;
-    const svgX = ((clientX - rect.left) / rect.width) * W;
+  const nearestMeasuredIdx = (svgX: number) => {
     let nearest = 0;
     let bestDist = Infinity;
     for (let i = 0; i < measured.length; i++) {
@@ -184,16 +221,80 @@ export function TrendChart({
     return nearest;
   };
 
-  const activePoint = inspectIdx !== null ? measured[inspectIdx] : null;
-  const activeCx = activePoint ? x(activePoint.index) : 0;
-  const activeCy = activePoint ? y(activePoint.value) : 0;
+  const locate = (clientX: number): InspectTarget => {
+    const svg = svgRef.current;
+    if (!svg) return { kind: "measured", measuredIdx: 0 };
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return { kind: "measured", measuredIdx: 0 };
+    const svgX = ((clientX - rect.left) / rect.width) * W;
+    if (isWeight || days.length <= 1 || points.length <= 1) {
+      return { kind: "measured", measuredIdx: nearestMeasuredIdx(svgX) };
+    }
+    const rawDay = Math.round(((svgX - left) / Math.max(1, W - left - right)) * (days.length - 1));
+    const dayIndex = Math.min(points.at(-1)!.index, Math.max(points[0].index, rawDay));
+    const exactIdx = measuredByDayIndex.get(dayIndex);
+    if (exactIdx !== undefined) {
+      return { kind: "measured", measuredIdx: exactIdx };
+    }
+    const interp = interpolateSeriesAt(points, dayIndex) as {
+      segIdx: number;
+      t: number;
+      value: number;
+      displayValue: number;
+    } | null;
+    if (interp && days[dayIndex]) {
+      return {
+        kind: "interpolated",
+        dayIndex,
+        date: days[dayIndex].date,
+        value: interp.value,
+        cy: evaluateCurveY(xy, spans, interp.segIdx, interp.t) as number,
+      };
+    }
+    return { kind: "measured", measuredIdx: nearestMeasuredIdx(svgX) };
+  };
+
+  const activeTarget =
+    inspect === null
+      ? null
+      : inspect.kind === "measured"
+      ? measured[inspect.measuredIdx]
+        ? inspect
+        : null
+      : days[inspect.dayIndex]?.date === inspect.date
+      ? inspect
+      : null;
+
+  const activeMeasured =
+    activeTarget?.kind === "measured" ? measured[activeTarget.measuredIdx] : null;
+  const activeCx =
+    activeTarget?.kind === "measured" && activeMeasured
+      ? x(activeMeasured.index)
+      : activeTarget?.kind === "interpolated"
+      ? x(activeTarget.dayIndex)
+      : 0;
+  const activeCy =
+    activeTarget?.kind === "measured" && activeMeasured
+      ? y(activeMeasured.value)
+      : activeTarget?.kind === "interpolated"
+      ? activeTarget.cy
+      : 0;
+
+  const chartBadge =
+    averaged && hasGaps
+      ? "7 日均线 · 虚线为插值"
+      : averaged
+      ? "7 日均线"
+      : hasGaps
+      ? "虚线为插值"
+      : null;
 
   return (
     <div className="pace-trend-plot">
-      {averaged && <span className="pace-trend-smoothing">7 日均线</span>}
-      {activePoint && (
+      {chartBadge && <span className="pace-trend-smoothing">{chartBadge}</span>}
+      {activeTarget && (
         <output className="pace-trend-reading ks-tnum" aria-live="polite">
-          {formatReading(activePoint)}
+          {formatReading(activeTarget)}
         </output>
       )}
       <svg
@@ -205,21 +306,26 @@ export function TrendChart({
         aria-label={`${label}趋势图`}
         aria-valuemin={1}
         aria-valuemax={measured.length}
-        aria-valuenow={(inspectIdx ?? measured.length - 1) + 1}
-        onPointerMove={(e) => setInspectIdx(locate(e.clientX))}
-        onPointerLeave={() => setInspectIdx(null)}
+        aria-valuenow={
+          (activeTarget?.kind === "measured" ? activeTarget.measuredIdx : measured.length - 1) + 1
+        }
+        onPointerMove={(e) => setInspect(locate(e.clientX))}
+        onPointerLeave={() => setInspect(null)}
         onClick={(e) => {
-          const idx = locate(e.clientX);
-          setInspectIdx(idx);
-          onSelectDate(measured[idx].date);
+          const target = locate(e.clientX);
+          setInspect(target);
+          onSelectDate(
+            target.kind === "measured" ? measured[target.measuredIdx].date : target.date,
+          );
         }}
         onFocus={() => {
           const sel = measured.findIndex((p) => p.date === selectedDate);
-          setInspectIdx(sel >= 0 ? sel : measured.length - 1);
+          setInspect({ kind: "measured", measuredIdx: sel >= 0 ? sel : measured.length - 1 });
         }}
-        onBlur={() => setInspectIdx(null)}
+        onBlur={() => setInspect(null)}
         onKeyDown={(e) => {
-          const cur = inspectIdx ?? measured.length - 1;
+          const cur =
+            activeTarget?.kind === "measured" ? activeTarget.measuredIdx : measured.length - 1;
           const map: Record<string, number> = {
             ArrowLeft: cur - 1,
             ArrowDown: cur - 1,
@@ -230,7 +336,10 @@ export function TrendChart({
           };
           if (e.key in map) {
             e.preventDefault();
-            setInspectIdx(Math.min(measured.length - 1, Math.max(0, map[e.key])));
+            setInspect({
+              kind: "measured",
+              measuredIdx: Math.min(measured.length - 1, Math.max(0, map[e.key])),
+            });
           } else if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onSelectDate(measured[cur].date);
@@ -274,38 +383,42 @@ export function TrendChart({
           </g>
         )}
 
-        {segments.map((seg, sIdx) => {
-          const pts: Array<[number, number]> = seg.map((d, idx) => {
-            const displayed = averaged
-              ? average(seg.slice(Math.max(0, idx - 3), idx + 4).map((p) => p.value)) ?? d.value
-              : d.value;
-            return [x(d.index), y(displayed)];
-          });
-          if (pts.length === 1) {
-            return dense ? (
-              <circle key={sIdx} cx={pts[0][0]} cy={pts[0][1]} r="2.6" fill={strokeColor} />
-            ) : null;
-          }
-          const dPath = trendPath(pts, isWeight || dense);
-          return (
-            <g key={sIdx}>
-              {!isWeight && (
-                <path
-                  d={`${dPath} L${pts.at(-1)![0]},${H - bottom} L${pts[0][0]},${H - bottom} Z`}
-                  fill={`url(#${gradId})`}
-                />
-              )}
+        {xy.length === 1 ? (
+          dense ? (
+            <circle cx={xy[0][0]} cy={xy[0][1]} r="2.6" fill={strokeColor} />
+          ) : null
+        ) : (
+          <g>
+            {!isWeight && fullPath && (
               <path
-                d={dPath}
+                d={`${fullPath} L${xy.at(-1)![0]},${H - bottom} L${xy[0][0]},${H - bottom} Z`}
+                fill={`url(#${gradId})`}
+              />
+            )}
+            {solidPath && (
+              <path
+                d={solidPath}
                 fill="none"
                 stroke={strokeColor}
                 strokeWidth="1.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-            </g>
-          );
-        })}
+            )}
+            {dashedPath && (
+              <path
+                d={dashedPath}
+                fill="none"
+                stroke={strokeColor}
+                strokeWidth="1.8"
+                strokeDasharray="5 4"
+                strokeOpacity="0.68"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+          </g>
+        )}
 
         {!dense &&
           measured.map((pt) => {
@@ -339,7 +452,7 @@ export function TrendChart({
           );
         })}
 
-        {activePoint && (
+        {activeTarget && (
           <g pointerEvents="none">
             <line
               x1={activeCx}
@@ -354,9 +467,9 @@ export function TrendChart({
             <circle
               cx={activeCx}
               cy={activeCy}
-              r="5"
-              fill={strokeColor}
-              stroke="var(--ks-chart-halo)"
+              r={activeTarget.kind === "interpolated" ? 4.2 : 5}
+              fill={activeTarget.kind === "interpolated" ? "var(--ks-chart-halo)" : strokeColor}
+              stroke={activeTarget.kind === "interpolated" ? strokeColor : "var(--ks-chart-halo)"}
               strokeWidth="2.2"
             />
           </g>
@@ -404,7 +517,7 @@ export function TrendPanel({
 }: TrendPanelProps) {
   const activeMetric = allowedMetrics.includes(metric) ? metric : allowedMetrics[0];
   const info = METRIC_INFO[activeMetric];
-  const measured = days.filter((d) => valid(d[activeMetric]));
+  const measured = days.filter((d) => hasMetricReading(activeMetric, d[activeMetric]));
   const completed = measured.filter((d) => activeMetric !== "steps" || d.date < today);
   const mean = average(completed.map((d) => d[activeMetric] as number));
   const hitDays =
