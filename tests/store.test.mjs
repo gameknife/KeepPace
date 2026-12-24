@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { HealthStore, normalizeSnapshot, localDate } from '../server/store.mjs';
+import { HealthStore, normalizeSnapshot, localDate } from '../legacy/server/store.mjs';
 
 function snapshot(root, id, fetchedAt, { steps = [], hrv = [], sleep = [], weight = [], exercise = [], more = false } = {}) {
   const directory = path.join(root, 'data', id);
@@ -133,7 +133,7 @@ test('preferences and notes persist; unrecognized preference keys are not stored
 });
 
 test('Phase 1-3 data types normalize and cache intraday & swim details cleanly', async t => {
-  const { normalizeIntraday, normalizeSwimLengths } = await import('../public/health-model.js');
+  const { normalizeIntraday, normalizeSwimLengths } = await import('../src/domain/health-model.js');
   const root = mkdtempSync(path.join(tmpdir(), 'personal-health-phase123-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, 'data', 'p123');

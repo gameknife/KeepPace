@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$projectDirectory = Split-Path -Parent $PSScriptRoot
+$projectDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $cliPath = Join-Path $projectDirectory '.tools\ghealth.exe'
 $configDirectory = Join-Path $projectDirectory '.private\ghealth'
 $readScopes = 'activity_and_fitness.readonly,health_metrics_and_measurements.readonly,sleep.readonly,location.readonly'
@@ -68,7 +68,7 @@ try {
     # Node keeps timestamps and nested records unchanged while merging date
     # windows and all continuation pages. Use the server's own Node executable.
     $nodeCommand = if ($env:PERSONAL_HEALTH_NODE) { $env:PERSONAL_HEALTH_NODE } else { (Get-Command node -ErrorAction Stop).Source }
-    $fetchArguments = @((Join-Path $projectDirectory 'scripts\fetch-health.mjs'))
+    $fetchArguments = @((Join-Path $projectDirectory 'legacy\scripts\fetch-health.mjs'))
     if ($From) { $fetchArguments += @('--from', $From) }
     if ($To) { $fetchArguments += @('--to', $To) }
     if ($Action -eq 'Preview') { $fetchArguments += '--preview' }

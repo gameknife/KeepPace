@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrackCsv } from '../server/routes.mjs';
-import { routeGeometry } from '../public/route-geometry.js';
-import { mapCoordinates } from '../public/route-map.js';
+import { parseTrackCsv } from '../legacy/server/routes.mjs';
+import { routeGeometry } from '../src/domain/route-geometry.js';
+import { mapCoordinates } from '../src/domain/route-map.js';
 
 const header = 'time,activity,lap,sport,latitude_deg,longitude_deg,altitude_m,distance_m,heart_rate_bpm,cadence_rpm,speed_mps,watts\n';
 

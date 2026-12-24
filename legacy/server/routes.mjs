@@ -1,4 +1,4 @@
-import { routeFromRows } from '../public/track.js';
+import { routeFromRows } from '../../src/domain/track.js';
 
 // The CLI decodes Google's TCX. This parser consumes its fixed-column stream
 // in memory; no coordinates are logged or sent to a map service.

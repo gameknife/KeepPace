@@ -129,10 +129,10 @@
 1. **只读 API 白名单（`src-tauri/src/google.rs`）**
    - `LOGIN_SCOPES` 保持不变。
    - 在 `Google::read` 白名单中按阶段放行对应只读资源路径（`dataPoints`、`dataPoints:dailyRollUp`、`dataPoints:rollup`、`dataPoints:reconcile`）。
-2. **分层同步策略（`public/history.js`、`server/history-sync.mjs`）**
+2. **分层同步策略（`src/domain/history.js`、`legacy/server/history-sync.mjs`）**
    - 每日汇总指标进入常规 90 天增量同步与 `sync_days` 缺口补齐（严格遵循 14 天 / 90 天分批上限）。
    - 日内小时级节律、久坐明细与游泳逐趟数据采用**按需查询 + SQLite 缓存**（类似现有 GPS 轨迹 `routes` 表），避免拉慢常规同步。
-3. **本地数据存储（`public/health-model.js`、`server/schema.sql`、`server/store.mjs`、`src-tauri/src/store.rs`）**
+3. **本地数据存储（`src/domain/health-model.js`、`src-tauri/schema.sql`、`legacy/server/store.mjs`、`src-tauri/src/store.rs`）**
    - 每日汇总指标直接合入 `days.payload` JSON 并递增 `parser_version`，兼容既有数据库。
    - `height` 可与体重一同存入 `measurements` 或单独存最新有效值。
    - 按需缓存的日内节律与游泳逐趟数据新增轻量缓存表（如 `intraday_cache`、`swim_details`）。

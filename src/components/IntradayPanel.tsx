@@ -1,5 +1,5 @@
 import { Clock3, RefreshCw } from "lucide-react";
-import { computeSleepDip } from "../../public/assistant.js";
+import { computeSleepDip } from "../domain/assistant.js";
 import type { HealthDay, IntradayData, SleepRecord } from "../types";
 import { dateLabel, durationText, fmtClock, valid, valueText } from "../utils/format";
 

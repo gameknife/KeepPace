@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
-$projectDirectory = Split-Path -Parent $PSScriptRoot
+$projectDirectory = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $runtimeFile = Join-Path $projectDirectory '.private\runtime.json'
 $runtime = if (Test-Path -LiteralPath $runtimeFile) { Get-Content -LiteralPath $runtimeFile -Raw | ConvertFrom-Json } else { $null }
 $nodePath = if ($runtime -and (Test-Path -LiteralPath $runtime.node)) { $runtime.node } else { (Get-Command node -ErrorAction Stop).Source }
@@ -15,7 +15,7 @@ if (-not (Test-HealthApp)) {
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     $startParameters = @{
         FilePath = $nodePath
-        ArgumentList = ('"{0}"' -f (Join-Path $projectDirectory 'server\index.mjs'))
+        ArgumentList = ('"{0}"' -f (Join-Path $projectDirectory 'legacy\server\index.mjs'))
         WorkingDirectory = $projectDirectory
         WindowStyle = 'Hidden'
         RedirectStandardOutput = (Join-Path $logDirectory 'server.log')

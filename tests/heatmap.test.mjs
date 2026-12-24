@@ -7,7 +7,7 @@ import {
   hasMetricReading,
   heatmapValues,
   intensityLevel,
-} from '../public/heatmap.js';
+} from '../src/domain/heatmap.js';
 
 test('heatmapValues extracts daily steps, sleep, and aggregates workout distance and calories', () => {
   const data = {

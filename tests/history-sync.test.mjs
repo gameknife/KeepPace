@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fetchHistory, planHistory } from '../server/history-sync.mjs';
-import { snapshotCoverage } from '../public/history.js';
-import { localDate } from '../public/health-model.js';
-import { HealthStore } from '../server/store.mjs';
+import { fetchHistory, planHistory } from '../legacy/server/history-sync.mjs';
+import { snapshotCoverage } from '../src/domain/history.js';
+import { localDate } from '../src/domain/health-model.js';
+import { HealthStore } from '../legacy/server/store.mjs';
 
 const range = { from: '2026-08-10', to: '2026-11-07' };
 const argument = (args, key) => args[args.indexOf(key) + 1];

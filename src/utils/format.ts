@@ -1,4 +1,4 @@
-import { formatPace } from "../../public/pace.js";
+import { formatPace } from "../domain/pace.js";
 import type { MetricKey } from "../types";
 
 export const RANGE_PRESETS = [7, 30, 90] as const;

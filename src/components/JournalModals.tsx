@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { FocusSheet } from "@keep-suite/ui";
-import { TAG_META } from "../../public/assistant.js";
+import { TAG_META } from "../domain/assistant.js";
 import type { HealthNote } from "../types";
 import { dateLabel, weekdayShort } from "../utils/format";
 

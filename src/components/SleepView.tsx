@@ -5,8 +5,8 @@ import {
   recoveryAssessment,
   sleepContextClues,
   tagCorrelations,
-} from "../../public/assistant.js";
-import { hasMetricReading } from "../../public/heatmap.js";
+} from "../domain/assistant.js";
+import { hasMetricReading } from "../domain/heatmap.js";
 import type { HealthDashboard, HealthDay, MetricKey, SleepRecord } from "../types";
 import {
   dateLabel,

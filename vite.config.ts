@@ -3,7 +3,6 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
-  publicDir: "static",
   resolve: {
     dedupe: ["react", "react-dom"],
   },
@@ -12,7 +11,7 @@ export default defineConfig({
     port: 1423,
     strictPort: true,
     watch: {
-      ignored: ["**/src-tauri/**"],
+      ignored: ["**/src-tauri/**", "**/.private/**"],
     },
   },
 });

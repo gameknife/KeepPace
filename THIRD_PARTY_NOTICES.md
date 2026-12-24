@@ -11,9 +11,10 @@ The copyright and license notice are kept in the font's own metadata.
 
 ## Leaflet 1.9.4
 
-The unmodified Leaflet distribution is vendored in `public/vendor/leaflet/`.
+The desktop app bundles the unmodified `leaflet` npm package. The retired web page
+under `legacy/` carries its own copy in `legacy/web/vendor/leaflet/`.
 Source: https://github.com/Leaflet/Leaflet/tree/v1.9.4
-License: BSD-2-Clause, reproduced in `public/vendor/leaflet/LICENSE`.
+License: BSD-2-Clause, reproduced in `legacy/web/vendor/leaflet/LICENSE`.
 
 ## OpenStreetMap
 

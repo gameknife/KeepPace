@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimatePointPaces, formatPace } from '../public/pace.js';
+import { estimatePointPaces, formatPace } from '../src/domain/pace.js';
 
 const point = (seconds, distance, extra = {}) => ({ time: new Date(Date.UTC(2026, 10, 4, 4, 0, seconds)).toISOString(), distance, latitude: 0, longitude: 0, segment: 0, ...extra });
 

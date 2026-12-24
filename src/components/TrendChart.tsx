@@ -1,12 +1,12 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Activity, Footprints, Heart, Moon } from "lucide-react";
-import { hasMetricReading } from "../../public/heatmap.js";
+import { hasMetricReading } from "../domain/heatmap.js";
 import {
   buildTrendSeries,
   evaluateCurveY,
   interpolateSeriesAt,
   trendPaths,
-} from "../../public/trend-image.js";
+} from "../domain/trend-image.js";
 import type { HealthDay, MetricKey } from "../types";
 import {
   average,

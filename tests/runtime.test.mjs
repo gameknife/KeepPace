@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { powerShellCandidates, runPowerShell } from '../server/runtime.mjs';
+import { powerShellCandidates, runPowerShell } from '../legacy/server/runtime.mjs';
 
 const environment = { PERSONAL_HEALTH_PWSH: 'C:\\old-runtime\\pwsh.exe', SystemRoot: 'C:\\Windows' };
 

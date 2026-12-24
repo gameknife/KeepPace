@@ -1,6 +1,6 @@
 import { ArrowRight, Footprints, Heart, Moon, NotebookPen, Scale, Activity } from "lucide-react";
 import type { CSSProperties } from "react";
-import { assistantSignals, periodRecap } from "../../public/assistant.js";
+import { assistantSignals, periodRecap } from "../domain/assistant.js";
 import type { HealthDashboard, HealthDay } from "../types";
 
 export interface InsightsPanelProps {

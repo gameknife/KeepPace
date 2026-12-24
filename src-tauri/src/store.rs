@@ -78,7 +78,7 @@ impl Store {
         let dir = root.join(".private/app");
         fs::create_dir_all(&dir)?;
         let db = Connection::open(dir.join("health.sqlite"))?;
-        db.execute_batch(include_str!("../../server/schema.sql"))?;
+        db.execute_batch(include_str!("../schema.sql"))?;
         if !db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('snapshots') WHERE name='parser_version')", [], |r| r.get::<_, bool>(0))? {
             db.execute_batch("ALTER TABLE snapshots ADD COLUMN parser_version INTEGER NOT NULL DEFAULT 1")?;
         }
@@ -124,7 +124,7 @@ impl Store {
 
         let reopened = Connection::open(&path).map_err(|e| format!("重新打开 health.sqlite 失败: {e}"))?;
         reopened
-            .execute_batch(include_str!("../../server/schema.sql"))
+            .execute_batch(include_str!("../schema.sql"))
             .map_err(|e| format!("迁移同步数据库结构失败: {e}"))?;
         *guard = reopened;
         Ok(())

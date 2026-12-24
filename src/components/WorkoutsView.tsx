@@ -4,7 +4,7 @@ import {
   weeklyAzmProgress,
   workoutDisplay,
   workoutTypeLabel,
-} from "../../public/assistant.js";
+} from "../domain/assistant.js";
 import type { HealthDashboard, HealthDay, WorkoutRecord } from "../types";
 import {
   dateLabel,

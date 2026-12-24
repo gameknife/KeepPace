@@ -4,7 +4,7 @@ import {
   assistantSignals, bodyMilestones, computeBaselines, computeBmi, computeSleepDip, dailyBriefing,
   isWalkingType, periodRecap, recoveryAssessment, sleepContextClues, tagCorrelations,
   weeklyAzmProgress, workoutDisplay,
-} from '../public/assistant.js';
+} from '../src/domain/assistant.js';
 
 test('workoutDisplay keeps meaningful custom titles and recognizes power walking / aerobic workout', () => {
   assert.deepEqual(

@@ -43,8 +43,8 @@ import {
   relativeSyncText,
   TAG_META,
   workoutDisplay,
-} from "../public/assistant.js";
-import { hasMetricReading } from "../public/heatmap.js";
+} from "./domain/assistant.js";
+import { hasMetricReading } from "./domain/heatmap.js";
 import {
   isMobileViewport,
   isTauriRuntime,

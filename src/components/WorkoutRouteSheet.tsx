@@ -11,10 +11,10 @@ import {
   X,
 } from "lucide-react";
 import { FocusSheet } from "@keep-suite/ui";
-import { workoutDisplay } from "../../public/assistant.js";
-import { estimatePointPaces, formatPace } from "../../public/pace.js";
-import { routeGeometry } from "../../public/route-geometry.js";
-import { mapCoordinates } from "../../public/route-map.js";
+import { workoutDisplay } from "../domain/assistant.js";
+import { estimatePointPaces, formatPace } from "../domain/pace.js";
+import { routeGeometry } from "../domain/route-geometry.js";
+import { mapCoordinates } from "../domain/route-map.js";
 import type { MapTone, RouteData, SwimData, WorkoutRecord } from "../types";
 import {
   dateLabel,

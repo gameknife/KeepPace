@@ -2,10 +2,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { snapshotCoverage } from '../public/history.js';
+import { snapshotCoverage } from '../../src/domain/history.js';
 
-import { TIMEZONE, DEFAULT_PREFERENCES, localDate, normalize, addSleepTotals, validatePreferences, validateNote } from '../public/health-model.js';
-export { TIMEZONE, DEFAULT_PREFERENCES, METRICS, localDate } from '../public/health-model.js';
+import { TIMEZONE, DEFAULT_PREFERENCES, localDate, normalize, addSleepTotals, validatePreferences, validateNote } from '../../src/domain/health-model.js';
+export { TIMEZONE, DEFAULT_PREFERENCES, METRICS, localDate } from '../../src/domain/health-model.js';
 
 const PARSER_VERSION = 6;
 const readJSON = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
@@ -19,7 +19,7 @@ export class HealthStore {
     this.root = root;
     if (databasePath !== ':memory:') mkdirSync(path.dirname(databasePath), { recursive: true });
     this.db = new DatabaseSync(databasePath);
-    this.db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../../src-tauri/schema.sql', import.meta.url), 'utf8'));
     if (!this.db.prepare('PRAGMA table_info(snapshots)').all().some(column => column.name === 'parser_version')) this.db.exec('ALTER TABLE snapshots ADD COLUMN parser_version INTEGER NOT NULL DEFAULT 1');
   }
   importExports() {

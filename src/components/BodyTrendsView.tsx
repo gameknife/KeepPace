@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ChevronDown, Info, NotebookPen, Scale, TrendingUp } from "lucide-react";
-import { bodyMilestones, computeBmi } from "../../public/assistant.js";
-import { dailyWeights } from "../../public/trend-image.js";
+import { bodyMilestones, computeBmi } from "../domain/assistant.js";
+import { dailyWeights } from "../domain/trend-image.js";
 import type { HealthDashboard, HealthDay, MetricKey } from "../types";
 import { dateLabel, durationText, fmtClock, valid, valueText } from "../utils/format";
 import { InsightsPanel } from "./InsightsPanel";

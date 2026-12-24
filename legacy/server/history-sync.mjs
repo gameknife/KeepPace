@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, rename, rmdir, unlink, writeFile } from 'node
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { HealthStore } from './store.mjs';
-import { collectHistory, planHistory } from '../public/history.js';
-export { DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS, planHistory } from '../public/history.js';
+import { collectHistory, planHistory } from '../../src/domain/history.js';
+export { DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS, planHistory } from '../../src/domain/history.js';
 
 const execute = promisify(execFile);
 const readJSON = async file => JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));

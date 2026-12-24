@@ -393,7 +393,7 @@ mod tests {
     fn make_db_bytes(setup: impl FnOnce(&Connection)) -> Vec<u8> {
         let tmp = tempfile::NamedTempFile::new().unwrap();
         let conn = Connection::open(tmp.path()).unwrap();
-        conn.execute_batch(include_str!("../../server/schema.sql"))
+        conn.execute_batch(include_str!("../schema.sql"))
             .unwrap();
         setup(&conn);
         let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");

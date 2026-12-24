@@ -6,7 +6,7 @@ import {
   buildHeatmapGrid,
   HEATMAP_METRIC_KEYS,
   HEATMAP_METRICS,
-} from "../../public/heatmap.js";
+} from "../domain/heatmap.js";
 import type { HealthDashboard, HealthDay } from "../types";
 import { shiftDate, valid, valueText, weekdayShort } from "../utils/format";
 

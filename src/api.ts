@@ -11,9 +11,9 @@ import {
   TIMEZONE,
   validateNote,
   validatePreferences,
-} from "../public/health-model.js";
-import { collectHistory, planHistory, snapshotCoverage } from "../public/history.js";
-import { routeFromRows } from "../public/track.js";
+} from "./domain/health-model.js";
+import { collectHistory, planHistory, snapshotCoverage } from "./domain/history.js";
+import { routeFromRows } from "./domain/track.js";
 import type {
   FitbitSyncState,
   HealthDashboard,

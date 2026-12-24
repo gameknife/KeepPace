@@ -8,7 +8,7 @@ import {
   posterTrend,
   shareReadings,
   trendPaths,
-} from '../public/trend-image.js';
+} from '../src/domain/trend-image.js';
 
 test('share curves retain true zero, daily final weight and walking/power-walking distances', () => {
   const date = '2026-11-04', next = '2026-11-05';

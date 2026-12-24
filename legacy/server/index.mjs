@@ -4,12 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { HealthStore, localDate } from './store.mjs';
-import { normalizeIntraday, normalizeSwimLengths } from '../public/health-model.js';
+import { normalizeIntraday, normalizeSwimLengths } from '../../src/domain/health-model.js';
 import { parseTrackCsv } from './routes.mjs';
 import { isProcessLaunchError, runPowerShell } from './runtime.mjs';
 import { DEFAULT_HISTORY_DAYS, MAX_HISTORY_DAYS, planHistory } from './history-sync.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const port = Number(process.env.PORT ?? 4317);
 const dataRoot = process.env.PERSONAL_HEALTH_DATA_ROOT ?? root;
 const store = new HealthStore(dataRoot);
@@ -154,7 +154,7 @@ async function beginSync(kind, days) {
       await run(path.join(root, '.tools', 'ghealth.exe'), ['auth', 'login', '--scopes', loginScopes], 300000);
     }
     const { from, to } = planHistory({ lookback: days });
-    await runPowerShell((command, args) => run(command, args, 900000), ['-NoProfile', '-File', path.join(root, 'scripts', 'health.ps1'), '-Action', 'Fetch', '-From', from, '-To', to]);
+    await runPowerShell((command, args) => run(command, args, 900000), ['-NoProfile', '-File', path.join(root, 'legacy', 'scripts', 'health.ps1'), '-Action', 'Fetch', '-From', from, '-To', to]);
     store.importExports();
   } catch (error) { sync.error = isProcessLaunchError(error) ? '无法启动本地同步工具，请重新打开应用后重试。' : error.message; }
   finally { sync.running = false; sync.finishedAt = new Date().toISOString(); }
@@ -175,6 +175,11 @@ const assets = {
   '/vendor/leaflet/leaflet.css': ['vendor/leaflet/leaflet.css', 'text/css; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+};
+// Page files live next to this server; the calculation modules are shared with the desktop app.
+const assetPath = name => {
+  const page = path.join(root, 'legacy', 'web', name);
+  return existsSync(page) ? page : path.join(root, 'src', 'domain', name);
 };
 for (const name of ['layers.png', 'layers-2x.png', 'marker-icon.png', 'marker-icon-2x.png', 'marker-shadow.png']) assets['/vendor/leaflet/images/' + name] = ['vendor/leaflet/images/' + name, 'image/png'];
 const json = (response, value, status = 200) => { response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value)); };
@@ -238,7 +243,7 @@ const server = http.createServer(async (request, response) => {
     const asset = assets[url.pathname];
     if (!asset || !['GET', 'HEAD'].includes(request.method)) { response.writeHead(404); return response.end('Not found'); }
     response.writeHead(200, { 'Content-Type': asset[1] });
-    response.end(request.method === 'HEAD' ? undefined : readFileSync(path.join(root, 'public', asset[0])));
+    response.end(request.method === 'HEAD' ? undefined : readFileSync(assetPath(asset[0])));
   } catch (error) { json(response, { error: error.status ? error.message : '暂时无法读取本地数据，请稍后重试。', ...(error.code?.startsWith('GPS_') ? { code: error.code } : {}) }, error.status ?? 500); }
 });
 server.listen(port, '127.0.0.1', () => console.log(`PersonalHealth Local: http://127.0.0.1:${port}`));
