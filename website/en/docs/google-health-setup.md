@@ -1,9 +1,9 @@
 ---
-title: Google Health / Fitbit Setup
+title: Connect Google Health
 description: Configure read-only Google Cloud OAuth credentials and understand KeepPace data semantics
 ---
 
-# Google Health / Fitbit Setup
+# Connect Google Health
 
 ## Read-Only OAuth Configuration
 

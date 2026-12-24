@@ -1,122 +1,26 @@
-import { defineConfig } from 'vitepress'
+import { fileURLToPath } from 'node:url'
+import { defineSuiteSite } from '@keep-suite/site/config'
 
-const base = process.env.GITHUB_PAGES ? '/KeepPace/' : '/'
-
-export default defineConfig({
-  base,
-  title: '知律 · KeepPace',
-  description: '守心律，循节律。把手环里的数据，变成一本安静的健康手记。',
-  srcExclude: ['README.md'],
-  ignoreDeadLinks: true,
-  head: [
-    ['link', { rel: 'icon', type: 'image/png', href: `${base}brand/appicon_keeppace.png` }],
-    ['meta', { name: 'theme-color', content: '#2f5a3e' }],
-    ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: '知律 · KeepPace — 把手环里的数据，变成一本安静的健康手记' }],
-    ['meta', { property: 'og:description', content: '步数、睡眠、心率、跑步轨迹和随手手记，从 Fitbit / Google Health 同步，保存在你自己的设备上。' }],
-    ['meta', { property: 'og:image', content: 'https://gameknife.github.io/KeepPace/screenshots/keeppace-desktop-light.png' }],
-  ],
-
-  locales: {
-    root: {
-      label: '简体中文',
-      lang: 'zh-CN',
-      themeConfig: {
-        nav: [
-          { text: '功能', link: '/#features' },
-          { text: '隐私', link: '/#privacy' },
-          { text: '下载', link: '/#download' },
-          {
-            text: '文档',
-            items: [
-              { text: '文档总览', link: '/docs/' },
-              { text: '安装与构建指南', link: '/docs/getting-started' },
-              { text: 'Google Health / Fitbit 授权', link: '/docs/google-health-setup' },
-              { text: '本地隐私与 COS 同步', link: '/docs/sync-and-privacy' },
-              { text: '技术架构与套件集成', link: '/docs/architecture' }
-            ]
-          }
-        ],
-        sidebar: {
-          '/docs/': [
-            {
-              text: '入门与使用',
-              items: [
-                { text: '文档总览', link: '/docs/' },
-                { text: '安装与构建指南', link: '/docs/getting-started' },
-                { text: 'Google Health / Fitbit 授权', link: '/docs/google-health-setup' }
-              ]
-            },
-            {
-              text: '隐私与架构',
-              items: [
-                { text: '本地隐私与 COS 同步', link: '/docs/sync-and-privacy' },
-                { text: '技术架构与套件集成', link: '/docs/architecture' }
-              ]
-            }
-          ]
-        },
-        footer: {
-          message: '知律 KeepPace · 知系 Keep Suite · MIT 开源',
-          copyright: 'Copyright © 2026 gameknife / KeepPace'
-        }
-      }
-    },
-    en: {
-      label: 'English',
-      lang: 'en-US',
-      link: '/en/',
-      themeConfig: {
-        nav: [
-          { text: 'Features', link: '/en/#features' },
-          { text: 'Privacy', link: '/en/#privacy' },
-          { text: 'Download', link: '/en/#download' },
-          {
-            text: 'Docs',
-            items: [
-              { text: 'Docs Overview', link: '/en/docs/' },
-              { text: 'Getting Started & Build', link: '/en/docs/getting-started' },
-              { text: 'Google Health / Fitbit Setup', link: '/en/docs/google-health-setup' },
-              { text: 'Privacy & COS Sync', link: '/en/docs/sync-and-privacy' },
-              { text: 'Architecture & Suite Kit', link: '/en/docs/architecture' }
-            ]
-          }
-        ],
-        sidebar: {
-          '/en/docs/': [
-            {
-              text: 'Getting Started',
-              items: [
-                { text: 'Overview', link: '/en/docs/' },
-                { text: 'Installation & Build', link: '/en/docs/getting-started' },
-                { text: 'Google Health / Fitbit Setup', link: '/en/docs/google-health-setup' }
-              ]
-            },
-            {
-              text: 'Privacy & Architecture',
-              items: [
-                { text: 'Privacy & COS Sync', link: '/en/docs/sync-and-privacy' },
-                { text: 'Architecture & Suite Kit', link: '/en/docs/architecture' }
-              ]
-            }
-          ]
-        },
-        footer: {
-          message: 'KeepPace · Part of the Keep Suite · MIT License',
-          copyright: 'Copyright © 2026 gameknife / KeepPace'
-        }
-      }
-    }
+export default await defineSuiteSite({
+  app: 'keeppace',
+  root: fileURLToPath(new URL('..', import.meta.url)),
+  title: { zh: '知律 KeepPace：把手环数据写成一本健康手记', en: 'KeepPace: turn your Fitbit data into a private health journal' },
+  description: {
+    zh: '从 Fitbit 与 Google 健康同步步数、睡眠、心率和 GPS 路线，看清一整年的身体节律。数据只在你的电脑上，没有排行榜，也不用注册。',
+    en: 'Sync steps, sleep, heart rate and GPS routes from Fitbit and Google Health, and see the rhythm of a whole year. Records stay on your computer.',
   },
-
-  themeConfig: {
-    logo: {
-      light: '/brand/icon_keeppace_light.png',
-      dark: '/brand/icon_keeppace_dark.png',
-      alt: 'KeepPace Logo'
-    },
-    socialLinks: [
-      { icon: 'github', link: 'https://github.com/gameknife/KeepPace' }
-    ]
-  }
+  docs: {
+    zh: [
+      ['安装与更新', 'getting-started'],
+      ['连接 Google 健康', 'google-health-setup'],
+      ['同步与隐私', 'sync-and-privacy'],
+      ['技术架构', 'architecture'],
+    ],
+    en: [
+      ['Install and update', 'getting-started'],
+      ['Connect Google Health', 'google-health-setup'],
+      ['Sync and privacy', 'sync-and-privacy'],
+      ['Architecture', 'architecture'],
+    ],
+  },
 })

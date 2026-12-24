@@ -145,12 +145,13 @@ export function WorkoutRouteSheet({
       zoomAnimation: false,
       fadeAnimation: false,
       markerZoomAnimation: false,
-      attributionControl: false,
     });
+    map.attributionControl.setPrefix(false);
 
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       maxNativeZoom: 19,
+      attribution: "© OpenStreetMap 贡献者",
       updateWhenIdle: true,
       keepBuffer: 1,
     });

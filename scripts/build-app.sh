@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build KeepPace.app (macOS) with an optional bundled Google Desktop OAuth client.
+# Build KeepPace.app (macOS) or the plain binary (Linux) with an optional bundled Google Desktop OAuth client.
 #   scripts/build-app.sh [path/to/client_secret.json]
 # Without an argument, PERSONAL_HEALTH_GOOGLE_OAUTH_CLIENT_JSON from the environment is used.
 set -euo pipefail
@@ -23,5 +23,10 @@ else
   echo "warning: no Google OAuth client bundled; users must supply .private/ghealth/client_secret.json" >&2
 fi
 
-npx tauri build --bundles app
-ls -d src-tauri/target/release/bundle/macos/*.app
+if [[ "$(uname)" == Darwin ]]; then
+  npx tauri build --bundles app
+  ls -d src-tauri/target/release/bundle/macos/*.app
+else
+  npx tauri build --no-bundle -- --bin keeppace
+  ls src-tauri/target/release/keeppace
+fi

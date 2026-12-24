@@ -1,9 +1,9 @@
 ---
-title: Privacy & Encrypted COS Sync
+title: Sync and privacy
 description: Local directory layout, offline map privacy, and zero-knowledge COS sync in KeepPace
 ---
 
-# Privacy & Encrypted COS Sync
+# Sync and privacy
 
 ## Local Directory Layout (Portable Desktop)
 
@@ -14,7 +14,7 @@ description: Local directory layout, offline map privacy, and zero-knowledge COS
 | `.private/ghealth/` | Google OAuth client & tokens | **Never (strictly local)** |
 | `.private/webview/` | Isolated WebView2 user data | No |
 | `data/` | Raw snapshot archive | No |
-| `分享图片/` | Exported `1080 × 1350` dual-theme PNG posters (`KeepPace-*`) | No |
+| `分享图片/` | Exported PNG posters (`KeepPace-*`) | No |
 
 ## Map & Route Privacy
 

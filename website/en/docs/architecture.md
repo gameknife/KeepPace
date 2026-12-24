@@ -1,23 +1,44 @@
 ---
-title: Architecture & Keep Suite Integration
-description: Tech stack, paper-toned dual-platform UI, poster canvas engine, and keep-suite-kit modules in KeepPace
+title: Architecture
+description: How KeepPace is laid out, how data flows, how it is tested and what it shares with the Keep Suite.
 ---
 
-# Architecture & Keep Suite Integration
+# Architecture
 
-## Tech Stack
+## Layout
 
-- **Native Shell**: Tauri 2 + Rust stable (Windows / macOS / Linux + Android)
-- **Frontend**: React 19 + TypeScript 5.8 + Vite 7
-- **Local Store**: SQLite (`.private/app/health.sqlite`)
-- **Maps**: Bundled Leaflet + OpenStreetMap with map and clean track-only modes
-- **Poster Renderer**: Offscreen Canvas generating `1080 × 1350 / 1440` Light Paper & Forest Night cover posters (routes with km markers, trends, annual heatmaps)
+```text
+src/                Frontend: React 19, TypeScript, Vite
+src-tauri/          Native side: Rust, Tauri 2, SQLite
+legacy/             The early local web version, for reference
+scripts/            Packaging and checks
+docs/               Development notes
+website/            The content of this website
+CHANGELOG.md        Release notes, used on GitHub and here
+```
 
-## Shared Keep Suite Kit
+## How data flows
 
-KeepPace shares visual tokens, brand assets, window primitives, auto-updates and encrypted sync with KeepWise, KeepDesk and KeepFlow through [keep-suite-kit](https://github.com/gameknife/keep-suite-kit):
+1. The Rust side handles Google sign-in and reads the last 90 days. Nothing is written to SQLite until every request has succeeded.
+2. `src/domain/` turns raw records into what the pages show: day boundaries, heatmaps, pace, tracks and trend interpolation. This part is unit-tested.
+3. Pages and posters use those results directly. Maps are drawn by a bundled Leaflet over OpenStreetMap tiles.
 
-- `@keep-suite/brand`: Vector SVG wordmarks and multi-platform app icons
-- `@keep-suite/tokens`: Paper Light / Night Dark × 4 shared palettes (default: `sage`) and bundled `Keep Serif` typography
-- `@keep-suite/ui`: `OverlayTitlebar`, `CoverPlate`, `BrandLockup`, `UtilityCluster`, `MobileHeader`, `FocusSheet`, `CosSyncPanel`, and `UpdatePrompt`
-- `keep-tauri-core` & `keep-sync-cos`: Portable path handling, WebView2 isolation, minisign in-place updater, and encrypted COS synchronization
+```bash
+npm test             # health calculations
+npm run test:rust    # sign-in, storage and sync merging
+npm run test:legacy  # interface tests of the early web version
+```
+
+## Shared with the suite
+
+KeepWise, KeepPace, KeepFlow and KeepDesk all build on [keep-suite-kit](https://github.com/gameknife/keep-suite-kit), so each repository only holds its own features:
+
+| Module | Provides |
+| :--- | :--- |
+| `@keep-suite/brand` | Icons and wordmarks |
+| `@keep-suite/tokens` | Palettes, type scale, radii and the bundled serif |
+| `@keep-suite/ui` | Window shell, sidebar, page covers, sync panel and update prompt |
+| `@keep-suite/site` | The look and layout of this website |
+| `keep-tauri-core` | Data locations, windows, signature checks and in-place updates |
+| `keep-sync-cos` | End-to-end encrypted sync |
+| GitHub workflows | Checks, releases and website deployment |

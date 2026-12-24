@@ -1,9 +1,9 @@
 ---
-title: 本地隐私与 COS 端到端加密同步
+title: 同步与隐私
 description: KeepPace 本地目录布局、地图隐私策略以及基于 keep-sync-cos 的多端同步设计
 ---
 
-# 本地隐私与 COS 端到端加密同步
+# 同步与隐私
 
 ## 本地目录结构（桌面便携模式）
 
@@ -16,7 +16,7 @@ description: KeepPace 本地目录布局、地图隐私策略以及基于 keep-s
 | `.private/ghealth/` | Google OAuth 凭据与令牌 | **严格否（永不同步）** |
 | `.private/webview/` | WebView2 隔离缓存目录 | 否 |
 | `data/` | 原始快照归档 | 否 |
-| `分享图片/` | `1080 × 1350` 双主题导出海报（前缀 `KeepPace-`） | 否 |
+| `分享图片/` | 导出的 PNG 海报（文件名以 `KeepPace-` 开头） | 否 |
 
 ## 地图与轨迹隐私
 

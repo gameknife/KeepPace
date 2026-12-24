@@ -1,9 +1,9 @@
 ---
-title: Google Health / Fitbit 授权与数据口径
+title: 连接 Google 健康
 description: 配置 Google Cloud 只读 OAuth 凭据，理解 KeepPace 90 天抓取策略与配速估算规则
 ---
 
-# Google Health / Fitbit 授权与数据口径
+# 连接 Google 健康
 
 ## 配置 Google Health OAuth
 

@@ -1,28 +1,44 @@
 ---
-title: 技术架构与套件集成
-description: KeepPace 技术栈组成、森系手记纸本布局以及与 keep-suite-kit 的协同机制
+title: 技术架构
+description: KeepPace 的目录结构、数据流动与测试，以及和 Keep Suite 共用的部分。
 ---
 
-# 技术架构与套件集成
+# 技术架构
 
-## 核心技术栈
+## 目录结构
 
-- **原生壳层**：Tauri 2 + Rust stable（Windows / macOS / Linux + Android）
-- **前端工程**：React 19 + TypeScript 5.8 + Vite 7
-- **本地存储**：SQLite（`.private/app/health.sqlite`）
-- **地图引擎**：本地打包 Leaflet + OpenStreetMap，支持极简地图与纯轨迹双模式
-- **手记海报引擎**：HTML Canvas 离屏渲染 `1080 × 1350 / 1440` 纸本浅色 / 林间夜读封面海报（路线公里标点、长期趋势、年度热力图）
+```text
+src/                前端：React 19、TypeScript、Vite
+src-tauri/          本机部分：Rust、Tauri 2、SQLite
+legacy/             早期的本地网页版，仅供参考
+scripts/            打包与检查脚本
+docs/               开发文档
+website/            这个网站的内容
+CHANGELOG.md        更新日志，也是发布说明的来源
+```
 
-## 双端安静布局
+## 数据怎么流动
 
-- **桌面端**：34px 全留空悬浮标题栏（`OverlayTitlebar`）+ `CoverPlate` 羊齿草纸本扉页 + 4 视图安静侧栏（今天 / 运动与足迹 / 睡眠与恢复 / 身体与趋势），支持日内小时节律、GPS 轨迹回放、游泳分趟与一键分享手记海报。
-- **Android 移动端**：共享 `MobileHeader` 顶栏 + `今天 / 运动 / 睡眠 / 趋势` 4 项安静底部栏，专注随时查看指标与零阻力打卡。
+1. Rust 侧完成 Google 授权并读取数据，每次取最近 90 天，全部成功后才写入 SQLite。
+2. `src/domain/` 把原始记录算成页面需要的数值：日期归属、热力图、配速、轨迹与趋势插值。这部分有单元测试。
+3. 页面与海报直接使用这些结果。地图由内置的 Leaflet 绘制，底图来自 OpenStreetMap。
 
-## 与 keep-suite-kit 的协同
+```bash
+npm test             # 健康计算
+npm run test:rust    # 授权、存储与同步合并
+npm run test:legacy  # 早期网页版的界面测试
+```
 
-KeepPace 与知衡 KeepWise、知序 KeepDesk、知脉 KeepFlow 共同依赖 [keep-suite-kit](https://github.com/gameknife/keep-suite-kit)：
+## 与套件共用的部分
 
-- `@keep-suite/brand`：提供思源宋体 + Inter 矢量 SVG 品牌字标与多端图标。
-- `@keep-suite/tokens`：提供森系手记纸本浅色 / 夜读深色 × 4 套共享色板（KeepPace 默认 `sage` 森绿）与内置 `Keep Serif` 衬线字体。
-- `@keep-suite/ui`：提供 `OverlayTitlebar`、`CoverPlate`、`BrandLockup`、`UtilityCluster`、`MobileHeader`、`FocusSheet`、`CosSyncPanel` 与签名更新组件 `UpdatePrompt`。
-- `keep-tauri-core` & `keep-sync-cos`：统一便携路径解析、WebView2 隔离、minisign 原位自动更新与端到端加密 COS 同步引擎。
+知衡、知律、知脉与知序共用 [keep-suite-kit](https://github.com/gameknife/keep-suite-kit)，每个仓库只保留自己的功能：
+
+| 模块 | 提供什么 |
+| :--- | :--- |
+| `@keep-suite/brand` | 图标与字标 |
+| `@keep-suite/tokens` | 色板、字号、圆角与内置衬线字体 |
+| `@keep-suite/ui` | 窗口外壳、侧栏、页面封面、同步面板与更新提示 |
+| `@keep-suite/site` | 这个网站的外观与版式 |
+| `keep-tauri-core` | 数据位置、窗口、签名校验与原地更新 |
+| `keep-sync-cos` | 端到端加密同步 |
+| GitHub 工作流 | 检查、发布与网站部署 |
