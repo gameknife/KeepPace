@@ -49,7 +49,7 @@ export function RangeToolbar({
           <Calendar size={14} style={{ color: "var(--ks-accent-text)" }} />
           {showDateStrip ? (
             <>
-              <strong style={{ fontSize: 13.5 }}>{dateLabel(selectedDate)}</strong>
+              <strong style={{ fontSize: 13 }}>{dateLabel(selectedDate)}</strong>
               <span className="ks-sync-muted">
                 {selectedDate === today ? "今天" : `周${weekdayShort(selectedDate)}`}
               </span>
@@ -87,7 +87,7 @@ export function RangeToolbar({
             <button
               type="button"
               className="ks-btn"
-              style={{ height: 30, fontSize: 11.5, padding: "0 10px" }}
+              style={{ height: 30, fontSize: 12, padding: "0 10px" }}
               onClick={() => onSelectDate(latestDate)}
             >
               回到最新 <ArrowRight size={12} />
@@ -138,7 +138,7 @@ export function RangeToolbar({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div className="ks-sync-title" style={{ fontSize: 15 }}>
+            <div className="ks-sync-title" style={{ fontSize: 14 }}>
               自定义时间范围
             </div>
             <button type="button" className="ks-tool-btn" onClick={() => setCustomOpen(false)} aria-label="关闭">

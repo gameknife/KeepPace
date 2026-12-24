@@ -984,7 +984,7 @@ export function SharePosterSheet({
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div>
-            <div className="ks-sync-title" style={{ fontSize: 15 }}>
+            <div className="ks-sync-title" style={{ fontSize: 14 }}>
               {title}
             </div>
             <div className="ks-sync-muted">森系手记海报 · 纸本浅色 / 林间夜读两种质感</div>

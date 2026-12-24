@@ -420,7 +420,7 @@ export function WorkoutsView({
                         </span>
                       )}
                     </div>
-                    <span className="ks-sync-muted ks-mono" style={{ fontSize: 11 }}>
+                    <span className="ks-sync-muted ks-mono" style={{ fontSize: 12 }}>
                       {dateLabel(w.date)} · {fmtClock(w.start)}–{fmtClock(w.end)}
                     </span>
                   </div>

@@ -36,7 +36,7 @@ export function JournalListModal({
       <div style={{ padding: isMobile ? 0 : 20, display: "flex", flexDirection: "column", gap: 14, maxHeight: "80vh" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div>
-            <div className="ks-sync-title" style={{ fontSize: 15 }}>
+            <div className="ks-sync-title" style={{ fontSize: 14 }}>
               全部生活记录（{entries.length}）
             </div>
             <div className="ks-sync-muted">按日期倒序整理，点击任意条可修改内容或标签</div>
@@ -74,7 +74,7 @@ export function JournalListModal({
                 <button
                   type="button"
                   className="ks-btn"
-                  style={{ height: 28, fontSize: 11.5, padding: "0 10px", flexShrink: 0 }}
+                  style={{ height: 28, fontSize: 12, padding: "0 10px", flexShrink: 0 }}
                   onClick={() => onEditNote(note.date)}
                 >
                   编辑
@@ -167,7 +167,7 @@ export function NoteEditorModal({
         style={{ padding: isMobile ? 0 : 20, display: "flex", flexDirection: "column", gap: 14 }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div className="ks-sync-title" style={{ fontSize: 15 }}>
+          <div className="ks-sync-title" style={{ fontSize: 14 }}>
             记一笔
           </div>
           <button type="button" className="ks-tool-btn" onClick={onClose} aria-label="关闭记录">

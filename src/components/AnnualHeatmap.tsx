@@ -391,7 +391,7 @@ export function AnnualHeatmap({
             <button
               type="button"
               className="ks-btn"
-              style={{ flexShrink: 0, height: 32, fontSize: 11.5 }}
+              style={{ flexShrink: 0, height: 32, fontSize: 12 }}
               onClick={() => onSelectDate(latest)}
             >
               回到最新 <ArrowRight size={13} />

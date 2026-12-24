@@ -190,7 +190,7 @@ export function BodyTrendsView({
             <button
               type="button"
               className="ks-btn"
-              style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+              style={{ height: 28, fontSize: 12, padding: "0 9px" }}
               onClick={onOpenHealthSettings}
             >
               {milestones.goal ? "调整目标" : "设定目标体重"}
@@ -207,7 +207,7 @@ export function BodyTrendsView({
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
-                      fontSize: 12.5,
+                      fontSize: 13,
                       marginBottom: 6,
                     }}
                   >
@@ -347,7 +347,7 @@ export function BodyTrendsView({
                       >
                         {dateLabel(d.date)}
                         {d.date === dashboard.today && (
-                          <span className="ks-sync-badge is-ok" style={{ marginLeft: 5, fontSize: 10 }}>
+                          <span className="ks-sync-badge is-ok" style={{ marginLeft: 5, fontSize: 12 }}>
                             今天
                           </span>
                         )}

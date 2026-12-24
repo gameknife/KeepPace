@@ -473,7 +473,7 @@ export function SleepView({
             <button
               type="button"
               className="ks-btn"
-              style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+              style={{ height: 28, fontSize: 12, padding: "0 9px" }}
               onClick={() => onOpenNoteEditor(selectedDate)}
             >
               <Plus size={12} /> 补充标签

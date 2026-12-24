@@ -118,7 +118,7 @@ export function SettingsModal({
         }}
       >
         <div>
-          <div className="ks-sync-title" style={{ fontSize: 15 }}>
+          <div className="ks-sync-title" style={{ fontSize: 14 }}>
             偏好与数据 · 知律 KeepPace
           </div>
           <div className="ks-sync-muted">知系共享主题、独立 COS 同步通道与健康目标配置</div>
@@ -170,8 +170,8 @@ export function SettingsModal({
                 flexShrink: 0,
               }}
             >
-              <div style={{ fontSize: 12.5, fontWeight: 650 }}>{title}</div>
-              {!isMobile && <div style={{ fontSize: 10.5, opacity: 0.72 }}>{sub}</div>}
+              <div style={{ fontSize: 13, fontWeight: 650 }}>{title}</div>
+              {!isMobile && <div style={{ fontSize: 12, opacity: 0.72 }}>{sub}</div>}
             </button>
           ))}
         </aside>
@@ -210,7 +210,7 @@ export function SettingsModal({
               </div>
 
               <div className="ks-sync-card">
-                <div className="ks-sync-title">知系色彩主题（知律默认：森系苔绿）</div>
+                <div className="ks-sync-title">知系色彩主题（知律默认：森绿）</div>
                 <div className="ks-sync-grid">
                   {SUITE_PALETTE_OPTIONS.map((p) => (
                     <button
@@ -241,7 +241,7 @@ export function SettingsModal({
                             background: p.swatch,
                           }}
                         />
-                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>{p.label}</span>
+                        <span style={{ fontSize: 13, fontWeight: 700 }}>{p.label}</span>
                       </div>
                       <div className="ks-sync-muted">{p.description}</div>
                     </button>

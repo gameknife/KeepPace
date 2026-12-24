@@ -4,8 +4,6 @@ import {
   AlertCircle,
   ArrowRight,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Footprints,
   Heart,
   Info,
@@ -27,13 +25,13 @@ import {
   type SuiteAppearance,
 } from "@keep-suite/tokens";
 import {
-  BrandLockup,
   chineseDateLabel,
   CoverPlate,
   MobileHeader,
   OverlayTitlebar,
+  SuiteShell,
+  SuiteSidebar,
   UpdatePrompt,
-  UtilityCluster,
   useCosSync,
 } from "@keep-suite/ui";
 import {
@@ -1130,6 +1128,7 @@ export function App() {
         <CoverPlate
           aria-label="页面概览"
           compact={isMobile}
+          variant={view === "today" ? "plate" : "page"}
           eyebrow={pageHeader.eyebrow}
           title={pageHeader.title}
           sub={pageHeader.subtitle}
@@ -1153,7 +1152,7 @@ export function App() {
               <button
                 type="button"
                 className="ks-btn"
-                style={{ height: 30, fontSize: 11.5, padding: "0 10px" }}
+                style={{ height: 30, fontSize: 12, padding: "0 10px" }}
                 onClick={openTrendShare}
               >
                 <Share2 size={13} /> 分享
@@ -1173,7 +1172,7 @@ export function App() {
               <button
                 type="button"
                 className="ks-btn"
-                style={{ height: 28, fontSize: 11.5 }}
+                style={{ height: 28, fontSize: 12 }}
                 onClick={syncNotice.action}
               >
                 重新连接
@@ -1411,118 +1410,74 @@ export function App() {
   // DESKTOP SHELL
   // =========================================================================
   return (
-    <div className={`pace-shell ${collapsed ? "is-collapsed" : ""}`}>
+    <>
       {isTauriRuntime() && <OverlayTitlebar actions={paceWindowActions} />}
       {isTauriRuntime() && <UpdatePrompt api={paceUpdateApi} appName="知律" />}
 
-      <aside className="pace-sidebar" aria-label="知律主导航">
-        <div className="pace-sidebar-head">
-          <BrandLockup
+      <SuiteShell
+        collapsed={collapsed}
+        scrollKey={view}
+        sidebar={
+          <SuiteSidebar<PaceView>
             appId="keeppace"
             theme={resolvedTheme}
             collapsed={collapsed}
-            iconSize={34}
-            wordmarkHeight={36}
-          />
-          {!collapsed && (
-            <button
-              type="button"
-              className="ks-tool-btn"
-              style={{ width: 28, height: 28 }}
-              title="收起侧栏"
-              onClick={() => setCollapsed(true)}
-            >
-              <ChevronLeft size={15} />
-            </button>
-          )}
-        </div>
-
-        {collapsed && (
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}>
-            <button
-              type="button"
-              className="ks-tool-btn"
-              style={{ width: 32, height: 32 }}
-              title="展开侧栏"
-              onClick={() => setCollapsed(false)}
-            >
-              <ChevronRight size={15} />
-            </button>
-          </div>
-        )}
-
-        {!collapsed && <div className="pace-nav-label">手记</div>}
-        <nav className="pace-nav">
-          {navItems.map((item) => {
-            const IconComp = item.icon;
-            const active = view === item.key;
-            return (
+            onToggleCollapsed={() => setCollapsed((v) => !v)}
+            groups={[{ items: navItems.map(({ key, label, icon }) => ({ id: key, label, icon })) }]}
+            activeId={view}
+            onSelect={navigateView}
+            primaryAction={{
+              label: "记一笔",
+              title: "为所选日期写一条手记",
+              onClick: () => setNoteEditorDate(selectedDate),
+            }}
+            status={
               <button
-                key={item.key}
                 type="button"
-                className={`pace-nav-btn ${active ? "is-active" : ""}`}
-                title={item.label}
-                onClick={() => navigateView(item.key)}
+                className="ks-status-card"
+                disabled={fitbitBusy}
+                title={dashboard?.connected ? "点击同步 Fitbit" : "点击连接 Fitbit"}
+                onClick={() => void startFitbitSync(dashboard?.connected ? "fetch" : "login")}
               >
-                <IconComp size={16} strokeWidth={1.8} />
-                {!collapsed && <span>{item.label}</span>}
+                <span className="ks-status-icon">
+                  <Watch size={17} />
+                </span>
+                <span className="ks-status-body">
+                  <span className="ks-status-name">Fitbit Air</span>
+                  <span className="ks-status-line">
+                    <span className={`ks-status-dot ${dashboard?.connected ? "is-ok" : "is-warn"}`} />
+                    {fitbitBusy
+                      ? "同步中…"
+                      : dashboard?.lastSync
+                      ? relativeSyncText(dashboard.lastSync)
+                      : "点击连接同步"}
+                  </span>
+                </span>
               </button>
-            );
-          })}
-        </nav>
-
-        <div className="pace-sidebar-bottom">
-          {!collapsed && (
-            <button
-              type="button"
-              className="pace-device-card"
-              disabled={fitbitBusy}
-              onClick={() => void startFitbitSync(dashboard?.connected ? "fetch" : "login")}
-            >
-              <span className="pace-device-icon">
-                <Watch size={17} />
-              </span>
-              <div style={{ minWidth: 0 }}>
-                <div className="pace-device-name">Fitbit Air</div>
-                <div className="pace-device-status">
-                  <span className={`pace-device-dot ${dashboard?.connected ? "" : "is-offline"}`} />
-                  {fitbitBusy
-                    ? "同步中…"
-                    : dashboard?.lastSync
-                    ? relativeSyncText(dashboard.lastSync)
-                    : "点击连接同步"}
-                </div>
-              </div>
-            </button>
-          )}
-
-          <UtilityCluster
-            className="pace-sidebar-tools"
-            syncState={cosSync.indicatorState}
-            syncTitle={cosSync.indicatorTitle}
-            onSyncClick={cosSync.handleQuickIndicatorClick}
-            theme={resolvedTheme}
-            onToggleTheme={() =>
-              setAppearance((prev) => ({
-                ...prev,
-                themeMode: resolvedTheme === "dark" ? "light" : "dark",
-              }))
             }
-            privacyMasked={privacyMasked}
-            onTogglePrivacy={() => setPrivacyMasked((v) => !v)}
-            onOpenSettings={() => {
-              setSettingsCat("display");
-              setSettingsOpen(true);
+            tools={{
+              syncState: cosSync.indicatorState,
+              syncTitle: cosSync.indicatorTitle,
+              onSyncClick: cosSync.handleQuickIndicatorClick,
+              onToggleTheme: () =>
+                setAppearance((prev) => ({
+                  ...prev,
+                  themeMode: resolvedTheme === "dark" ? "light" : "dark",
+                })),
+              privacyMasked,
+              onTogglePrivacy: () => setPrivacyMasked((v) => !v),
+              onOpenSettings: () => {
+                setSettingsCat("display");
+                setSettingsOpen(true);
+              },
             }}
           />
-        </div>
-      </aside>
-
-      <main className="pace-main">
-        <div className="pace-inner">{renderViewContent()}</div>
-      </main>
+        }
+      >
+        <div className="ks-page">{renderViewContent()}</div>
+      </SuiteShell>
 
       {sharedModals}
-    </div>
+    </>
   );
 }

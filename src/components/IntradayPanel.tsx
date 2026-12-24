@@ -111,7 +111,7 @@ export function IntradayPanel({
         <button
           type="button"
           className="ks-btn"
-          style={{ height: 30, fontSize: 11.5 }}
+          style={{ height: 30, fontSize: 12 }}
           disabled={loading}
           onClick={() => onLoad(true)}
         >

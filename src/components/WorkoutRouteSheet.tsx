@@ -329,7 +329,7 @@ export function WorkoutRouteSheet({
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span
                 style={{
-                  fontSize: 10.5,
+                  fontSize: 12,
                   fontWeight: 650,
                   padding: "2px 9px",
                   borderRadius: 999,
@@ -413,7 +413,7 @@ export function WorkoutRouteSheet({
                     <button
                       type="button"
                       className="ks-btn"
-                      style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+                      style={{ height: 28, fontSize: 12, padding: "0 9px" }}
                       onClick={() => onShareRoute(workout, route)}
                     >
                       <Share2 size={12} /> 分享路线
@@ -421,7 +421,7 @@ export function WorkoutRouteSheet({
                     <button
                       type="button"
                       className="ks-btn"
-                      style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+                      style={{ height: 28, fontSize: 12, padding: "0 9px" }}
                       onClick={handleExportRoute}
                     >
                       <Download size={12} /> 导出
@@ -431,7 +431,7 @@ export function WorkoutRouteSheet({
                 <button
                   type="button"
                   className="ks-btn"
-                  style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+                  style={{ height: 28, fontSize: 12, padding: "0 9px" }}
                   disabled={routeLoading}
                   onClick={onRefreshRoute}
                 >
@@ -486,7 +486,7 @@ export function WorkoutRouteSheet({
 
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     {mapViewMode === "tiles" && tileStatus !== "ready" && (
-                      <span className="ks-sync-muted" style={{ fontSize: 11 }}>
+                      <span className="ks-sync-muted" style={{ fontSize: 12 }}>
                         {tileStatus === "loading"
                           ? "正在加载地图…"
                           : tileStatus === "partial"
@@ -498,7 +498,7 @@ export function WorkoutRouteSheet({
                       <button
                         type="button"
                         className="ks-btn"
-                        style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+                        style={{ height: 28, fontSize: 12, padding: "0 9px" }}
                         onClick={handleRetryTiles}
                       >
                         重试底图
@@ -508,7 +508,7 @@ export function WorkoutRouteSheet({
                       <button
                         type="button"
                         className="ks-btn"
-                        style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+                        style={{ height: 28, fontSize: 12, padding: "0 9px" }}
                         onClick={handleFitMap}
                       >
                         回到路线
@@ -634,7 +634,7 @@ export function WorkoutRouteSheet({
                 <div>
                   <div
                     className="ks-mono ks-sync-muted"
-                    style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 4 }}
+                    style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}
                   >
                     <span>{fmtRouteTime(points[0]?.time)}</span>
                     <span>拖动回放轨迹点</span>
@@ -711,7 +711,7 @@ export function WorkoutRouteSheet({
               <button
                 type="button"
                 className="ks-btn"
-                style={{ height: 28, fontSize: 11.5, padding: "0 9px" }}
+                style={{ height: 28, fontSize: 12, padding: "0 9px" }}
                 disabled={swimLoading}
                 onClick={onRefreshSwim}
               >
