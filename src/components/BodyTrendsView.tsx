@@ -272,7 +272,7 @@ export function BodyTrendsView({
                         {dateLabel(w.date)}
                       </button>
                     </td>
-                    <td className="ks-mono">{fmtClock(w.at)}</td>
+                    <td className="ks-tnum">{fmtClock(w.at)}</td>
                     <td style={{ fontWeight: 700 }}>
                       {mask(valueText(w.kg, 2))} <small className="ks-sync-muted">kg</small>
                     </td>

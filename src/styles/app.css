@@ -159,7 +159,7 @@ body,
 .pace-card-title {
   margin: 0;
   font-family: var(--pace-font-serif);
-  font-size: 18px;
+  font-size: var(--ks-fs-title);
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--ks-text);
@@ -869,7 +869,7 @@ body,
 }
 
 .pace-mini-stat {
-  padding: 12px 14px;
+  padding: 12px;
   border-radius: 12px;
   background: var(--pace-sunk);
   border: 1px solid transparent;
@@ -887,6 +887,7 @@ body,
   font-family: var(--pace-font-serif);
   font-size: 18px;
   font-weight: 400;
+  white-space: nowrap;
   color: var(--ks-text);
 }
 

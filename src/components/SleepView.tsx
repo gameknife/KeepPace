@@ -301,7 +301,7 @@ export function SleepView({
             <div>
               <h2 className="pace-card-title">睡眠分期</h2>
               {mainSleep && (
-                <div className="ks-sync-muted ks-mono">
+                <div className="ks-sync-muted ks-tnum">
                   {fmtClock(mainSleep.start)} 入睡 · {fmtClock(mainSleep.end)} 醒来
                 </div>
               )}

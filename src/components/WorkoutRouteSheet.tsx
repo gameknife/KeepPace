@@ -345,7 +345,7 @@ export function WorkoutRouteSheet({
               )}
             </div>
             <h2 style={{ margin: "6px 0 0", fontSize: 20, fontWeight: 700 }}>{display.title}</h2>
-            <p className="ks-sync-muted ks-mono" style={{ margin: "4px 0 0", fontSize: 12 }}>
+            <p className="ks-sync-muted ks-tnum" style={{ margin: "4px 0 0", fontSize: 12 }}>
               {dateLabel(workout.date)} {fmtClock(workout.start)}–{fmtClock(workout.end)}
             </p>
           </div>
@@ -633,7 +633,7 @@ export function WorkoutRouteSheet({
 
                 <div>
                   <div
-                    className="ks-mono ks-sync-muted"
+                    className="ks-tnum ks-sync-muted"
                     style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}
                   >
                     <span>{fmtRouteTime(points[0]?.time)}</span>
@@ -655,7 +655,7 @@ export function WorkoutRouteSheet({
                 <div className="pace-four-mini ks-tnum" aria-live="polite">
                   <div className="pace-mini-stat">
                     <span>时间</span>
-                    <strong className="ks-mono">{fmtRouteTime(activePoint?.time)}</strong>
+                    <strong className="ks-tnum">{fmtRouteTime(activePoint?.time)}</strong>
                   </div>
                   <div className="pace-mini-stat">
                     <span title="按此前约 20 秒的距离变化估算">当时配速</span>
